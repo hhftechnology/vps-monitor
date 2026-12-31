@@ -1,4 +1,6 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { navLayer } from "@/design-system/lib/layers";
+import { revealNavItem } from "@/lib/reveal-nav-item";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { BrandMark } from "./BrandMark";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,7 @@ const navLinkClass =
 export function AppHeader() {
 	const { logout, user, isAuthEnabled } = useAuth();
 	const navigate = useNavigate();
+	const pathname = useLocation({ select: (location) => location.pathname });
 
 	// Leave the page first, so its queries don't refetch without a token.
 	const handleLogout = async () => {
@@ -38,7 +41,7 @@ export function AppHeader() {
 	};
 
 	return (
-		<header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur-sm">
+		<header className={`${navLayer} sticky top-0 border-b border-border/70 bg-background/85 backdrop-blur-sm`}>
 			<div className="app-width flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 xl:h-14 xl:flex-nowrap xl:py-0 sm:pr-2 lg:px-8 lg:pr-4">
 				<Link
 					to="/"
@@ -83,10 +86,11 @@ export function AppHeader() {
 					)}
 				</div>
 
-				<nav className="order-last -mx-2.5 flex w-full min-w-0 items-center gap-0.5 overflow-x-auto px-2.5 xl:order-none xl:mx-0 xl:w-auto xl:px-0">
+				<nav aria-label="Main navigation" className="order-last -mx-2.5 flex w-full min-w-0 items-center gap-0.5 overflow-x-auto px-2.5 xl:order-none xl:mx-0 xl:w-auto xl:px-0">
 					{NAV_ITEMS.map((item) => (
 						<Link
 							key={item.to}
+							ref={item.to === pathname ? revealNavItem : undefined}
 							to={item.to}
 							activeOptions={{ exact: item.exact }}
 							activeProps={{ className: "bg-muted text-foreground" }}

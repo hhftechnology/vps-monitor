@@ -23,8 +23,8 @@ export function SettingsSection({
 	children?: React.ReactNode;
 }) {
 	return (
-		<section className="py-8 first:pt-0 last:pb-0">
-			<div className="flex items-start justify-between gap-6">
+		<section className="w-full min-w-0 py-6 first:pt-0 last:pb-0 sm:py-8">
+			<div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:gap-6">
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 						<h2 className="text-lg font-medium tracking-tight sm:text-base">
@@ -55,7 +55,7 @@ export function SettingsSubsection({
 }) {
 	return (
 		<div>
-			<div className="flex min-h-8 items-center justify-between gap-3">
+			<div className="flex min-h-8 flex-wrap items-center justify-between gap-3">
 				<h3 className="text-base font-medium sm:text-sm">{title}</h3>
 				{action}
 			</div>
@@ -108,7 +108,7 @@ export function Note({ children }: { children: React.ReactNode }) {
 }
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {
-	return <p className="text-base text-destructive sm:text-sm">{children}</p>;
+	return <p role="alert" className="break-words text-base text-feedback-danger-foreground sm:text-sm">{children}</p>;
 }
 
 /** Outcome of a connection or delivery test, beside the row it belongs to. */
@@ -126,12 +126,12 @@ export function Outcome({
 			title={title}
 			className={`inline-flex items-center gap-1.5 ${
 				ok
-					? "text-emerald-600 dark:text-emerald-400"
-					: "text-rose-600 dark:text-rose-400"
+					? "text-feedback-success-foreground"
+					: "text-feedback-danger-foreground"
 			}`}
 		>
 			<span
-				className={`size-1.5 shrink-0 rounded-full ${ok ? "bg-emerald-500" : "bg-rose-500"}`}
+				className={`size-1.5 shrink-0 rounded-full ${ok ? "bg-feedback-success-highlight" : "bg-feedback-danger-highlight"}`}
 				aria-hidden="true"
 			/>
 			{children}
@@ -139,16 +139,10 @@ export function Outcome({
 	);
 }
 
-/**
- * Tables sit on the page with row rules only, and bleed to the screen edge on
- * small screens so wide rows scroll instead of squeezing.
- */
 export function SettingsTable({ children }: { children: React.ReactNode }) {
 	return (
-		<div className="-mx-4 overflow-x-auto sm:-mx-6 lg:mx-0">
-			<div className="inline-block min-w-full px-4 align-middle sm:px-6 lg:px-0">
-				<table className="w-full text-sm">{children}</table>
-			</div>
+		<div className="relative w-full min-w-0 max-w-full overflow-x-auto overscroll-x-contain">
+			<table className="w-full text-sm">{children}</table>
 		</div>
 	);
 }

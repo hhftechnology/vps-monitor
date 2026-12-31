@@ -1,6 +1,8 @@
 import { Download } from "lucide-react";
 
 import { Button } from "@/design-system/components/Button";
+import { ScanResultsSummary } from "./ScanResultsSummary";
+import { toast } from "@/lib/notifications";
 import type { ScanResult } from "../types";
 import { exportScanResult, getSeverityClass, sortVulnerabilities } from "../utils";
 
@@ -9,53 +11,40 @@ interface ScanResultPanelProps {
 }
 
 export function ScanResultPanel({ result }: ScanResultPanelProps) {
+  if (result.error) return <p role="alert" className="break-words">{result.error}</p>;
   const vulnerabilities = sortVulnerabilities(result);
+  const download = async (format: "markdown" | "csv" | "json") => {
+    try {
+      await exportScanResult(result, format);
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) {
+        toast.error("Could not export scan results");
+      }
+    }
+  };
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">Critical</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.critical}</p>
-        </div>
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">High</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.high}</p>
-        </div>
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">Medium</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.medium}</p>
-        </div>
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">Low</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.low}</p>
-        </div>
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">Unknown</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.unknown}</p>
-        </div>
-        <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-          <p className="text-[10px] uppercase tracking-wide text-content-subtle">Total</p>
-          <p className="mt-1 text-lg font-semibold">{result.summary.total}</p>
-        </div>
-      </div>
+      <ScanResultsSummary summary={result.summary} />
 
       <div className="flex flex-wrap gap-2">
-        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void exportScanResult(result, "markdown")}>
+        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void download("markdown")}>
           <Download className="h-3.5 w-3.5" />
           Markdown
         </Button>
-        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void exportScanResult(result, "csv")}>
+        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void download("csv")}>
           <Download className="h-3.5 w-3.5" />
           CSV
         </Button>
-        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void exportScanResult(result, "json")}>
+        <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => void download("json")}>
           <Download className="h-3.5 w-3.5" />
           JSON
         </Button>
       </div>
 
-      {vulnerabilities.length === 0 ? (
+      {vulnerabilities.length === 0 && result.summary.total !== 0 ? (
+        <p className="text-sm text-content-subtle">Individual findings are unavailable for this scan.</p>
+      ) : vulnerabilities.length === 0 ? (
         <div className="rounded-xl bg-feedback-success-foreground/10 px-4 py-3 text-sm text-feedback-success-foreground">
           No vulnerabilities found in this image.
         </div>
@@ -68,7 +57,7 @@ export function ScanResultPanel({ result }: ScanResultPanelProps) {
                   <p className="font-medium text-sm break-all">{vulnerability.id}</p>
                   <p className="mt-1 text-xs text-content-subtle break-all">{vulnerability.package}</p>
                 </div>
-                <span className={`rounded-full px-2 py-1 text-[10px] font-medium ${getSeverityClass(vulnerability.severity)}`}>
+                <span className={`rounded-full px-2 py-1 text-xs font-medium ${getSeverityClass(vulnerability.severity)}`}>
                   {vulnerability.severity}
                 </span>
               </div>

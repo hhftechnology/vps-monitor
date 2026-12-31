@@ -46,7 +46,7 @@ export function PurgeHistoryDialog({
 				<AlertDialogFooter>
 					<AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
 					<AlertDialogAction
-						className="flex items-center gap-2 bg-destructive text-white hover:bg-destructive/90"
+						className="flex items-center gap-2 bg-action-destructive-background text-action-destructive-foreground hover:bg-action-destructive-background-hover"
 						onClick={onConfirm}
 						disabled={isPending}
 					>

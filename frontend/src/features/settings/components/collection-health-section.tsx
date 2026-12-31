@@ -164,7 +164,7 @@ export function CollectionHealthSection() {
 						{problems.length === 0 ? (
 							<Note>Everything is being collected.</Note>
 						) : (
-							<ul className="space-y-1 text-base text-rose-700 sm:text-sm dark:text-rose-400">
+							<ul className="space-y-1 text-base text-feedback-danger-foreground sm:text-sm">
 								{problems.map((problem) => (
 									<li key={problem}>{problem}</li>
 								))}

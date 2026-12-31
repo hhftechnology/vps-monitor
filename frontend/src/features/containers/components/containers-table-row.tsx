@@ -257,19 +257,19 @@ export function ContainerRow({
 							{name}
 						</Link>
 						{isCoolifyManaged(container.labels) && (
-							<Badge className="h-4 shrink-0 border-0 bg-purple-500/10 px-1.5 text-[0.625rem] text-purple-700 dark:text-purple-400">
+							<Badge className="h-4 shrink-0 border-0 bg-decorative-purple-background/50 px-1.5 text-[0.625rem] text-decorative-purple-foreground">
 								Coolify
 							</Badge>
 						)}
 						{container.platform === "dokploy" && (
-							<Badge className="h-4 shrink-0 border-0 bg-sky-500/10 px-1.5 text-[0.625rem] text-sky-700 dark:text-sky-400">
+							<Badge className="h-4 shrink-0 border-0 bg-decorative-sky-background/50 px-1.5 text-[0.625rem] text-decorative-sky-foreground">
 								Dokploy
 							</Badge>
 						)}
 						{container.image_update?.status === "available" && (
 							<Badge
 								title="The registry has a newer image for this tag"
-								className="h-4 shrink-0 border-0 bg-amber-500/10 px-1.5 text-[0.625rem] text-amber-700 dark:text-amber-400"
+								className="h-4 shrink-0 border-0 bg-feedback-warning-background/50 px-1.5 text-[0.625rem] text-feedback-warning-foreground"
 							>
 								Update
 							</Badge>

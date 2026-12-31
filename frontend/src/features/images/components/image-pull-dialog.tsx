@@ -1,9 +1,9 @@
-import { useCallback, useRef, useState } from "react";
-import { CheckIcon, DownloadIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { DownloadIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notifications";
 
-import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/design-system/components/Checkbox";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,7 +21,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { pullImage } from "../api/pull-image";
 import type { ImagePullProgress } from "../types";
 
-// Need to create the dialog component - let me check if it exists
 interface ImagePullDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -51,67 +50,58 @@ export function ImagePullDialog({
     }
   };
 
-  const handlePull = useCallback(async () => {
-    if (!imageName.trim() || selectedHosts.length === 0) return;
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
+  const targets = selectedHosts.filter((host) => hosts.includes(host));
+
+  const handlePull = async () => {
+    if (!imageName.trim() || !targets.length || abortControllerRef.current) return;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setIsPulling(true);
     setProgress([]);
-
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
+    let succeeded = 0;
+    const failed: string[] = [];
 
     try {
-      // Pull to each selected host sequentially
-      for (const host of selectedHosts) {
-        setProgress((prev) => [
-          ...prev,
-          { status: `Starting pull on ${host}...` },
-        ]);
-
+      for (const host of targets) {
+        setProgress((prev) => [...prev, { status: `Starting pull on ${host}…` }]);
         try {
           for await (const item of pullImage(
             { imageName: imageName.trim(), host },
-            abortController.signal
+            controller.signal
           )) {
+            if (controller.signal.aborted) break;
             setProgress((prev) => [...prev, item]);
           }
-          setProgress((prev) => [
-            ...prev,
-            { status: `Completed on ${host}` },
-          ]);
+          if (controller.signal.aborted) break;
+          succeeded++;
+          setProgress((prev) => [...prev, { status: `Completed on ${host}` }]);
         } catch (err) {
-          if ((err as Error).name === "AbortError") {
-            setProgress((prev) => [...prev, { status: "Pull cancelled" }]);
-            break;
-          }
-          setProgress((prev) => [
-            ...prev,
-            {
-              status: `Error on ${host}: ${err instanceof Error ? err.message : "Unknown error"}`,
-            },
-          ]);
+          if (controller.signal.aborted) break;
+          failed.push(host);
+          const reason = err instanceof Error ? err.message : "Unknown error";
+          setProgress((prev) => [...prev, { status: `Error on ${host}: ${reason}` }]);
         }
       }
 
-      toast.success("Image pull completed");
-      queryClient.invalidateQueries({ queryKey: ["images"] });
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") {
-        toast.error(
-          `Failed to pull image: ${err instanceof Error ? err.message : "Unknown error"}`
-        );
+      if (controller.signal.aborted) {
+        toast.info(`Image pull cancelled. Completed on ${succeeded} of ${targets.length} hosts.`);
+      } else if (failed.length) {
+        const message = `Image pull failed on ${failed.join(", ")}`;
+        if (succeeded) toast.warning(`${message}. Completed on ${succeeded} of ${targets.length} hosts.`);
+        else toast.error(message);
+      } else {
+        toast.success("Image pull completed");
       }
     } finally {
-      setIsPulling(false);
       abortControllerRef.current = null;
-    }
-  }, [imageName, selectedHosts, queryClient]);
-
-  const handleCancel = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
+      setIsPulling(false);
+      void queryClient.invalidateQueries({ queryKey: ["images"] });
     }
   };
+
+  const handleCancel = () => abortControllerRef.current?.abort();
 
   const handleClose = (open: boolean) => {
     if (!open && isPulling) {
@@ -127,14 +117,14 @@ export function ImagePullDialog({
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
+        <DialogHeader className="pr-9">
           <DialogTitle>Pull Docker Image</DialogTitle>
           <DialogDescription>
             Pull an image from a registry to one or more hosts
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <Dialog.Body className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="image-name">Image Name</Label>
             <Input
@@ -146,32 +136,28 @@ export function ImagePullDialog({
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>Target Hosts</Label>
-            <div className="flex flex-wrap gap-2">
-              {hosts.map((host) => (
-                <Badge
-                  key={host}
-                  variant={selectedHosts.includes(host) ? "default" : "outline"}
-                  className="cursor-pointer"
-                  onClick={() => !isPulling && toggleHost(host)}
-                >
-                  {selectedHosts.includes(host) && (
-                    <CheckIcon className="mr-1 size-3" />
-                  )}
-                  {host}
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="font-semibold">Target hosts</legend>
+            {hosts.length === 0 && <p role="status">Configure a Docker host in Settings to pull images.</p>}
+            {hosts.map((host) => (
+              <Checkbox
+                key={host}
+                className="min-h-10 [overflow-wrap:anywhere]"
+                label={host}
+                checked={targets.includes(host)}
+                disabled={isPulling}
+                onCheckedChange={() => toggleHost(host)}
+              />
+            ))}
+          </fieldset>
 
           {progress.length > 0 && (
             <div className="space-y-2">
               <Label>Progress</Label>
-              <ScrollArea className="h-[200px] w-full rounded-md border bg-muted/30 p-3">
+              <ScrollArea className="max-h-48 w-full rounded-md border bg-muted/30 p-3 [overflow-wrap:anywhere]">
                 <div className="space-y-1 font-mono text-xs">
                   {progress.map((item, i) => (
-                    <div key={i} className="flex gap-2">
+                    <div key={i} className="flex flex-wrap gap-2">
                       {item.id && (
                         <span className="text-muted-foreground shrink-0">
                           [{item.id}]
@@ -189,13 +175,17 @@ export function ImagePullDialog({
               </ScrollArea>
             </div>
           )}
-        </div>
+        </Dialog.Body>
 
-        <DialogFooter>
+        <DialogFooter className="items-center">
           {isPulling ? (
-            <Button variant="destructive" onClick={handleCancel}>
-              Cancel
-            </Button>
+            <>
+              <span role="status" className="mr-auto flex items-center gap-2">
+                <Spinner className="size-4" />
+                Pulling image…
+              </span>
+              <Button variant="destructive" onClick={handleCancel}>Cancel</Button>
+            </>
           ) : (
             <>
               <Button variant="outline" onClick={() => handleClose(false)}>
@@ -203,7 +193,7 @@ export function ImagePullDialog({
               </Button>
               <Button
                 onClick={handlePull}
-                disabled={!imageName.trim() || selectedHosts.length === 0}
+                disabled={!imageName.trim() || targets.length === 0}
               >
                 <DownloadIcon className="mr-2 size-4" />
                 Pull Image
@@ -211,15 +201,6 @@ export function ImagePullDialog({
             </>
           )}
         </DialogFooter>
-
-        {isPulling && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/50">
-            <div className="flex items-center gap-2">
-              <Spinner className="size-4" />
-              <span>Pulling image...</span>
-            </div>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   );

@@ -1,3 +1,7 @@
+import { useContainersQuery } from "@/features/containers/hooks/use-containers-query";
+import { DeleteHistoryAction } from "./delete-history-action";
+import { Skeleton } from "@/design-system/components/Skeleton";
+import { toast } from "@/lib/notifications";
 import { Button as ActionButton } from "@/design-system/components/Button";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
@@ -6,7 +10,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   DownloadIcon,
-  Trash2Icon,
   HistoryIcon,
   SearchIcon,
   XIcon,
@@ -74,14 +77,16 @@ export function ScanHistoryPage() {
   const [severityFilter, setSeverityFilter] = useState<SeverityOption>("");
   const [selectedScanId, setSelectedScanId] = useState<string | null>(null);
 
-  const { data: historyData, isLoading } = useScanHistory({
+  const { data: historyData, isLoading, isError, refetch } = useScanHistory({
     ...params,
     image: imageFilter || undefined,
     host: hostFilter || undefined,
     min_severity: (severityFilter === "all" || severityFilter === "") ? undefined : severityFilter,
   });
   const { data: scannedImages } = useScannedImages();
-  const { data: detailResult, isLoading: isDetailLoading } = useScanHistoryDetail(selectedScanId);
+  const { data: detailResult, isLoading: isDetailLoading, isError: detailError, refetch: retryDetail } = useScanHistoryDetail(selectedScanId);
+  const permissions = useContainersQuery();
+  const writable = !permissions.isError && permissions.data?.readOnly === false;
   const deleteMutation = useDeleteScanHistory();
 
   const uniqueHosts = Array.from(
@@ -99,7 +104,7 @@ export function ScanHistoryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <HistoryIcon className="size-6" />
           <h1 className="text-2xl font-bold">Scan History</h1>
@@ -116,6 +121,7 @@ export function ScanHistoryPage() {
         <div className="relative flex-1 min-w-[200px] max-w-[300px]">
           <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
           <Input
+            aria-label="Filter by image"
             placeholder="Filter by image..."
             value={imageFilter}
             onChange={(e) => {
@@ -158,8 +164,14 @@ export function ScanHistoryPage() {
       </div>
 
       {/* Results Table */}
+      {isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p>Could not load scan history.</p>
+          <Button variant="secondary" onClick={() => void refetch()}>Retry</Button>
+        </div>
+      )}
       <div className="border rounded-lg">
-        <Table>
+        <Table aria-busy={isLoading}>
           <TableHeader>
             <TableRow>
               <TableHead>Image</TableHead>
@@ -183,16 +195,23 @@ export function ScanHistoryPage() {
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                  Loading scan history...
+                <TableCell colSpan={7} className="space-y-3 py-4">
+                  <span role="status" className="sr-only">Loading scan history…</span>
+                  <Skeleton className="h-6 w-3/4" />
+                  <Skeleton className="h-6 w-2/3" />
+                  <Skeleton className="h-6 w-3/4" />
                 </TableCell>
               </TableRow>
             ) : !historyData?.results.length ? (
-              <TableRow>
-                <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                  No scan history found
-                </TableCell>
-              </TableRow>
+              !isError && (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground whitespace-normal">
+                    {hasFilters
+                      ? "No scans match these filters."
+                      : "No scan history found. Scan an image to see results here."}
+                  </TableCell>
+                </TableRow>
+              )
             ) : (
               historyData.results.map((result) => (
                 <TableRow key={result.id}>
@@ -210,7 +229,7 @@ export function ScanHistoryPage() {
                   </TableCell>
                   <TableCell className="capitalize">{result.scanner}</TableCell>
                   <TableCell>
-                    <ScanResultsSummary summary={result.summary} />
+                    {result.error ? "Scan failed" : <ScanResultsSummary summary={result.summary} />}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {format(new Date(result.completed_at * 1000), "MMM d, yyyy HH:mm")}
@@ -224,27 +243,26 @@ export function ScanHistoryPage() {
                         variant="ghost"
                         size="icon"
                         title="Export CSV"
+                        aria-label={`Export CSV for ${result.image_ref} on ${result.host}`}
                         onClick={() => {
-                          exportScanHistory(result.id).catch((err) => {
-                            console.error("Failed to export:", err);
+                          exportScanHistory(result.id).catch(() => {
+                            toast.error("Could not download the scan result");
                           });
                         }}
                       >
                         <DownloadIcon className="size-4" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Delete"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => {
-                          if (confirm("Are you sure you want to delete this scan result?")) {
-                            deleteMutation.mutate(result.id);
-                          }
-                        }}
-                      >
-                        <Trash2Icon className="size-4 text-destructive" />
-                      </Button>
+                      {writable && (
+                        <DeleteHistoryAction
+                          kind="scan"
+                          image={result.image_ref}
+                          host={result.host}
+                          disabled={deleteMutation.isPending}
+                          onConfirm={() => deleteMutation.mutate(result.id, {
+                            onError: () => toast.error("Could not delete the scan result"),
+                          })}
+                        />
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -256,7 +274,7 @@ export function ScanHistoryPage() {
 
       {/* Pagination */}
       {historyData && historyData.total_pages > 1 && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
             Page {historyData.page} of {historyData.total_pages}
           </p>
@@ -289,8 +307,8 @@ export function ScanHistoryPage() {
           <DialogHeader>
             <DialogTitle>
               {detailResult ? (
-                <span className="flex items-center gap-2">
-                  Scan: <code className="text-sm">{detailResult.image_ref}</code>
+                <span className="flex flex-wrap items-center gap-2">
+                  Scan: <code className="text-sm break-all">{detailResult.image_ref}</code>
                   <Badge variant="outline">{detailResult.host}</Badge>
                 </span>
               ) : (
@@ -299,8 +317,16 @@ export function ScanHistoryPage() {
             </DialogTitle>
           </DialogHeader>
 
-          {isDetailLoading ? (
-            <div className="py-8 text-center text-muted-foreground">Loading scan details...</div>
+          {detailError ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3">
+              <p>Could not load scan details.</p>
+              <Button variant="secondary" onClick={() => void retryDetail()}>Retry</Button>
+            </div>
+          ) : isDetailLoading ? (
+            <div aria-busy="true" role="status">
+              <span className="sr-only">Loading scan details…</span>
+              <Skeleton className="h-20 w-full" />
+            </div>
           ) : detailResult ? (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4 text-sm">
@@ -322,7 +348,9 @@ export function ScanHistoryPage() {
                 </div>
               </div>
 
-              <ScanResultsSummary summary={detailResult.summary} />
+              {detailResult.error ? <p role="alert">{detailResult.error}</p> : (
+                <ScanResultsSummary summary={detailResult.summary} />
+              )}
 
               {detailResult.vulnerabilities && detailResult.vulnerabilities.length > 0 && (
                 <ScanResultsTable vulnerabilities={detailResult.vulnerabilities} />

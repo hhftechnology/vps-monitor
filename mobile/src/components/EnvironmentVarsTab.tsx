@@ -1,3 +1,5 @@
+import { IconButton } from "@/components/IconButton";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -62,7 +64,7 @@ const EnvironmentVarsTab = ({ containerId, host, readOnly = false }: Environment
     params.set("confirmed", "true");
   }
   const endpoint = `/api/v1/containers/${encodeURIComponent(containerId)}/env`;
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     gcTime: 0,
     queryKey: ["container-env", containerId, host, params.toString()],
     queryFn: async () => {
@@ -151,17 +153,20 @@ const EnvironmentVarsTab = ({ containerId, host, readOnly = false }: Environment
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
+      <div role="region" aria-busy="true" aria-label="Loading environment variables" className="space-y-3">
+        <span className="sr-only">Loading environment variables…</span>
+        <Skeleton className="w-1/2 h-8" />
+        <Skeleton className="w-full h-32 rounded-xl" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex items-center gap-2 text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
         <AlertCircle className="h-4 w-4 shrink-0" />
         Failed to load environment variables
+        <Button appearance="secondary" onClick={() => void refetch()}>Retry</Button>
       </div>
     );
   }
@@ -214,20 +219,22 @@ const EnvironmentVarsTab = ({ containerId, host, readOnly = false }: Environment
       {editing && data?.source !== "dokploy" && (
         <div className="flex gap-2">
           <Input
+            aria-label="New variable name"
             placeholder="KEY"
             value={newKey}
             onChange={(e) => setNewKey(e.target.value.toUpperCase())}
-            className="h-8 text-xs font-mono flex-1"
+            className="h-10 text-sm font-mono min-w-0 flex-1"
           />
           <Input
+            aria-label="New variable value"
             placeholder="value"
             value={newValue}
             onChange={(e) => setNewValue(e.target.value)}
-            className="h-8 text-xs font-mono flex-1"
+            className="h-10 text-sm font-mono min-w-0 flex-1"
           />
-          <Button size="large" appearance="ghost" className="h-8 w-8 shrink-0" onClick={handleAddVar}>
-            <Plus className="h-3.5 w-3.5" />
-          </Button>
+          <IconButton aria-label="Add variable" onClick={handleAddVar}>
+            <Plus className="size-4" />
+          </IconButton>
         </div>
       )}
 
@@ -237,21 +244,22 @@ const EnvironmentVarsTab = ({ containerId, host, readOnly = false }: Environment
         )}
         {entries.map(([key, value]) => (
           <div key={key} className="flex items-center gap-2 px-3 py-2">
-            <span className="text-xs font-mono font-semibold text-action-primary-background shrink-0">{key}</span>
+            <span className="text-xs font-mono font-semibold text-action-primary-background break-all max-w-1/2">{key}</span>
             <span className="text-xs text-content-subtle">=</span>
             {editing ? (
               <Input
+                aria-label={`Value for ${key}`}
                 value={value}
                 onChange={(e) => setEditedEnv((prev) => ({ ...prev, [key]: e.target.value }))}
-                className="h-6 text-xs font-mono flex-1 px-1 py-0"
+                className="h-10 text-sm font-mono min-w-0 flex-1 px-1"
               />
             ) : (
               <span className="text-xs font-mono text-content-subtle truncate flex-1">{value}</span>
             )}
             {editing && (
-              <Button appearance="ghost" size="large" className="h-6 w-6 shrink-0" onClick={() => handleRemoveVar(key)}>
-                <Trash2 className="h-3 w-3 text-feedback-danger-foreground" />
-              </Button>
+              <IconButton aria-label={`Remove variable ${key}`} onClick={() => handleRemoveVar(key)}>
+                <Trash2 className="size-4 text-feedback-danger-foreground" />
+              </IconButton>
             )}
           </div>
         ))}

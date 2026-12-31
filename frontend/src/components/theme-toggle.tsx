@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/tooltip";
 
 export function ThemeToggle() {
-	const { theme, setTheme } = useTheme();
+	const { theme, resolvedTheme, setTheme } = useTheme();
 
 	return (
 		<DropdownMenu>
@@ -23,8 +23,7 @@ export function ThemeToggle() {
 				<TooltipTrigger asChild>
 					<DropdownMenuTrigger asChild>
 						<Button variant="ghost" size="sm" className="h-9 w-9 p-0">
-							<SunIcon className="size-4 rotate-0 scale-100 transition-transform dark:rotate-90 dark:scale-0" />
-							<MoonIcon className="absolute size-4 rotate-90 scale-0 transition-transform dark:rotate-0 dark:scale-100" />
+							{resolvedTheme === "dark" ? <MoonIcon className="size-4" /> : <SunIcon className="size-4" />}
 							<span className="sr-only">Toggle theme</span>
 						</Button>
 					</DropdownMenuTrigger>

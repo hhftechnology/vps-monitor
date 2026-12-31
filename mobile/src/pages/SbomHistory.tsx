@@ -1,4 +1,11 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Card } from "@/design-system/components/Card";
+import { HistoryLoading, HistoryError } from "@/features/scanner/components/HistoryState";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { useContainers } from "@/hooks/use-containers";
+import { toast } from "@/lib/notifications";
+import type { SBOMResult } from "@/features/scanner/types";
 import { format } from "date-fns";
 import {
   ChevronDown,
@@ -6,7 +13,6 @@ import {
   ChevronRight,
   Download,
   FileText,
-  Loader2,
   Search,
   Trash2,
   X,
@@ -36,21 +42,25 @@ export default function SbomHistory() {
     sort_by: "completed_at",
     sort_dir: "desc",
   });
-  const [imageFilter, setImageFilter] = useState("");
-  const [hostFilter, setHostFilter] = useState("");
+  const [search] = useSearchParams();
+  const [imageFilter, setImageFilter] = useState(search.get("image") ?? "");
+  const [hostFilter, setHostFilter] = useState(search.get("host") ?? "");
   const [formatFilter, setFormatFilter] = useState<SBOMFormatFilter>("");
   const [selectedSBOMId, setSelectedSBOMId] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(Boolean(imageFilter || hostFilter));
 
-  const { data: historyData, isLoading } = useSBOMHistory({
+  const { data: historyData, isLoading, isError, refetch } = useSBOMHistory({
     ...params,
     image: imageFilter || undefined,
     host: hostFilter || undefined,
     format: formatFilter === "all" || formatFilter === "" ? undefined : formatFilter,
   });
   const { data: sbomedImages } = useSBOMedImages();
-  const { data: detailResult, isLoading: isDetailLoading } = useSBOMHistoryDetail(selectedSBOMId);
+  const { data: detailResult, isLoading: isDetailLoading, isError: detailError, refetch: retryDetail } = useSBOMHistoryDetail(selectedSBOMId);
   const deleteMutation = useDeleteSBOMHistory();
+  const [pending, setPending] = useState<SBOMResult | null>(null);
+  const permissions = useContainers();
+  const writable = !permissions.isError && permissions.data?.readOnly === false;
 
   const uniqueHosts = Array.from(new Set(sbomedImages?.map((img) => img.host) ?? []));
   const hasFilters = imageFilter || hostFilter || formatFilter;
@@ -70,7 +80,7 @@ export default function SbomHistory() {
           <h1 className="text-lg font-semibold">SBOM History</h1>
         </div>
         {historyData && (
-          <span className="text-xs text-content-subtle">
+          <span className="text-sm text-content-subtle">
             {historyData.total} SBOMs
           </span>
         )}
@@ -80,13 +90,14 @@ export default function SbomHistory() {
         appearance="secondary"
         size="default"
         className="w-full justify-between"
+        aria-expanded={showFilters}
         onClick={() => setShowFilters(!showFilters)}
       >
         <span className="flex items-center gap-2">
           <Search className="h-3.5 w-3.5" />
           Filters
           {hasFilters && (
-            <Badge className="px-1.5 py-0 text-[10px]">
+            <Badge className="px-1.5 py-0 text-xs">
               Active
             </Badge>
           )}
@@ -99,6 +110,7 @@ export default function SbomHistory() {
           <div className="relative">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-content-subtle" />
             <Input
+              aria-label="Filter by image"
               placeholder="Filter by image..."
               value={imageFilter}
               onChange={(event) => {
@@ -109,7 +121,7 @@ export default function SbomHistory() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <Select
               value={hostFilter || "all"}
               onValueChange={(value) => {
@@ -129,7 +141,7 @@ export default function SbomHistory() {
             <Select
               value={formatFilter || "all"}
               onValueChange={(value) => {
-                setFormatFilter(value as SBOMFormatFilter);
+                setFormatFilter(value === "all" ? "" : value as SBOMFormatFilter);
                 setParams((prev) => ({ ...prev, page: 1 }));
               }}
              aria-label="All formats" size="large" placeholder="All formats">
@@ -149,89 +161,105 @@ export default function SbomHistory() {
         </div>
       )}
 
+      {isError && <HistoryError label="SBOM history" retry={refetch} />}
       {isLoading ? (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-content-subtle" />
-        </div>
+        <HistoryLoading label="SBOM history" />
       ) : !historyData?.results.length ? (
-        <div className="py-12 text-center text-sm text-content-subtle">
-          No SBOM history found
-        </div>
+        !isError && (
+          <div className="space-y-2 py-8 text-center text-sm text-content-subtle">
+            {hasFilters ? (
+              <>
+                <p>No SBOMs match these filters.</p>
+                {!showFilters && <Button appearance="secondary" onClick={clearFilters}>Clear filters</Button>}
+              </>
+            ) : (
+              <p>No SBOM history found. Generate an SBOM from Images to see results here.</p>
+            )}
+          </div>
+        )
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {historyData.results.map((result) => (
-            <Button appearance="ghost"
-              key={result.id}
-              onClick={() => setSelectedSBOMId(result.id)}
-              className="w-full space-y-2 rounded-xl border bg-surface-background-primary p-3 text-left transition-colors active:bg-surface-background-subtle/50"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="flex-1 truncate font-mono text-xs leading-tight">
+            <Card key={result.id}>
+              <Button
+                appearance="ghost"
+                className="h-auto min-h-10 justify-start whitespace-normal px-0 text-left"
+                onClick={() => setSelectedSBOMId(result.id)}
+              >
+                <span className="min-w-0 break-all font-mono text-sm underline underline-offset-4">
                   {result.image_ref}
-                </p>
-                <Badge className="shrink-0 text-[10px]">
-                  {result.host}
-                </Badge>
+                </span>
+              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="max-w-full whitespace-normal break-all">{result.host}</Badge>
+                <Badge>{result.format === "spdx-json" ? "SPDX" : "CycloneDX"}</Badge>
+                <span className="text-sm">{result.component_count} components</span>
               </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <Badge className="px-1.5 py-0 text-[10px]">
-                  {result.format === "spdx-json" ? "SPDX" : "CycloneDX"}
-                </Badge>
-                <Badge className="px-1.5 py-0 text-[10px]">
-                  {result.component_count} components
-                </Badge>
-              </div>
-
-              <div className="flex items-center justify-between text-[10px] text-content-subtle">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-content-subtle">
                 <span>{format(new Date(result.completed_at * 1000), "MMM d, HH:mm")}</span>
                 <span>{(result.duration_ms / 1000).toFixed(1)}s</span>
               </div>
-
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap gap-2 pt-1">
                 <Button
                   appearance="secondary"
-                  size="default"
-                  className="gap-1.5"
-                  onClick={async (event) => {
-                    event.stopPropagation();
-                    const blob = await downloadSBOMHistoryFile(result.id);
-                    await downloadSbomArtifact(blob, result.image_ref, result.format);
-                  }}
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download
-                </Button>
-                <Button
-                  appearance="ghost"
-                  size="default"
-                  className="gap-1.5 text-feedback-danger-foreground"
-                  disabled={deleteMutation.isPending}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    if (confirm("Delete this SBOM result?")) {
-                      deleteMutation.mutate(result.id);
+                  size="large"
+                  onClick={async () => {
+                    try {
+                      const blob = await downloadSBOMHistoryFile(result.id);
+                      await downloadSbomArtifact(blob, result.image_ref, result.format);
+                    } catch (error) {
+                      if (!(error instanceof Error && error.name === "AbortError")) {
+                        toast.error("Could not download the SBOM");
+                      }
                     }
                   }}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete
+                  <Download className="size-4" />
+                  Download
                 </Button>
+                {writable && (
+                  <Button
+                    appearance="ghost"
+                    size="large"
+                    className="text-feedback-danger-foreground"
+                    disabled={deleteMutation.isPending}
+                    onClick={() => setPending(result)}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </Button>
+                )}
               </div>
-            </Button>
+            </Card>
           ))}
         </div>
       )}
 
+      {pending && writable && (
+        <ConfirmDialog
+          open
+          destructive
+          title="Delete this SBOM?"
+          description={`Delete the report for ${pending.image_ref} on ${pending.host}? This cannot be undone.`}
+          confirmLabel="Delete"
+          onOpenChange={(open) => { if (!open) setPending(null); }}
+          onConfirm={() => deleteMutation.mutate(pending.id, {
+            onError: () => toast.error("Could not delete the SBOM"),
+            onSuccess: () => toast.success("SBOM deleted"),
+          })}
+        />
+      )}
+
       {historyData && historyData.total_pages > 1 && (
         <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-content-subtle">
+          <span className="text-sm text-content-subtle">
             {historyData.page} / {historyData.total_pages}
           </span>
           <div className="flex items-center gap-1">
             <Button
               appearance="secondary"
               size="default"
+              aria-label="Previous page"
               disabled={historyData.page <= 1}
               onClick={() => setParams((prev) => ({ ...prev, page: (prev.page ?? 1) - 1 }))}
             >
@@ -240,6 +268,7 @@ export default function SbomHistory() {
             <Button
               appearance="secondary"
               size="default"
+              aria-label="Next page"
               disabled={historyData.page >= historyData.total_pages}
               onClick={() => setParams((prev) => ({ ...prev, page: (prev.page ?? 1) + 1 }))}
             >
@@ -250,13 +279,13 @@ export default function SbomHistory() {
       )}
 
       <Dialog open={!!selectedSBOMId} onOpenChange={(open) => !open && setSelectedSBOMId(null)}>
-        <Dialog.Popup className="max-h-[85vh] max-w-[95vw] overflow-y-auto p-4">
-          <div>
-            <Dialog.Title className="text-sm">
+        <Dialog.Popup>
+          <div className="flex items-start justify-between gap-2">
+            <Dialog.Title className="min-w-0 break-all text-sm">
               {detailResult ? (
                 <span className="flex flex-wrap items-center gap-2">
                   <code className="text-xs">{detailResult.image_ref}</code>
-                  <Badge className="text-[10px]">{detailResult.host}</Badge>
+                  <Badge className="max-w-full whitespace-normal break-all">{detailResult.host}</Badge>
                 </span>
               ) : (
                 "SBOM Details"
@@ -264,53 +293,55 @@ export default function SbomHistory() {
             </Dialog.Title><Dialog.Close />
           </div>
 
-          {isDetailLoading ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-5 w-5 animate-spin text-content-subtle" />
-            </div>
-          ) : detailResult ? (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <span className="text-content-subtle">Format:</span>{" "}
-                  {detailResult.format === "spdx-json" ? "SPDX JSON" : "CycloneDX JSON"}
-                </div>
-                <div>
-                  <span className="text-content-subtle">Duration:</span>{" "}
-                  {(detailResult.duration_ms / 1000).toFixed(1)}s
-                </div>
-                <div className="col-span-2">
-                  <span className="text-content-subtle">Completed:</span>{" "}
-                  {format(new Date(detailResult.completed_at * 1000), "MMM d, yyyy HH:mm:ss")}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {!detailResult.components?.length ? (
-                  <div className="py-6 text-center text-xs text-content-subtle">
-                    No components found
+          <Dialog.Body>
+            {detailError ? (
+              <HistoryError label="SBOM details" retry={retryDetail} />
+            ) : isDetailLoading ? (
+              <HistoryLoading label="SBOM details" />
+            ) : detailResult ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-content-subtle">Format:</span>{" "}
+                    {detailResult.format === "spdx-json" ? "SPDX JSON" : "CycloneDX JSON"}
                   </div>
-                ) : (
-                  detailResult.components.map((component, index) => (
-                    <div key={`${component.name}-${component.version}-${index}`} className="rounded-lg border p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-medium">{component.name}</p>
-                        <Badge className="text-[10px]">
-                          {component.type || "unknown"}
-                        </Badge>
-                      </div>
-                      <div className="mt-1 text-xs text-content-subtle">
-                        Version: {component.version || "-"}
-                      </div>
-                      <div className="mt-1 break-all font-mono text-[10px] text-content-subtle">
-                        {component.purl || "-"}
-                      </div>
+                  <div>
+                    <span className="text-content-subtle">Duration:</span>{" "}
+                    {(detailResult.duration_ms / 1000).toFixed(1)}s
+                  </div>
+                  <div className="col-span-2">
+                    <span className="text-content-subtle">Completed:</span>{" "}
+                    {format(new Date(detailResult.completed_at * 1000), "MMM d, yyyy HH:mm:ss")}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {!detailResult.components?.length ? (
+                    <div className="py-6 text-center text-sm text-content-subtle">
+                      No components found
                     </div>
-                  ))
-                )}
+                  ) : (
+                    detailResult.components.map((component, index) => (
+                      <div key={`${component.name}-${component.version}-${index}`} className="rounded-lg border p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="min-w-0 break-all text-sm font-medium">{component.name}</p>
+                          <Badge className="text-xs">
+                            {component.type || "unknown"}
+                          </Badge>
+                        </div>
+                        <div className="mt-1 break-all text-sm text-content-subtle">
+                          Version: {component.version || "-"}
+                        </div>
+                        <div className="mt-1 break-all font-mono text-sm text-content-subtle">
+                          {component.purl || "-"}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </Dialog.Body>
         </Dialog.Popup>
       </Dialog>
     </div>

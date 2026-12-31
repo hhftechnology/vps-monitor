@@ -1,6 +1,9 @@
-import { cn } from "@/lib/utils";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Play, Square, RotateCw, Trash2 } from "lucide-react";
-import { Button } from "@/design-system/components/Button";
+import { cn } from "@/lib/utils";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import { IconButton } from "@/components/IconButton";
 
 export interface ContainerInfo {
   id: string;
@@ -20,12 +23,9 @@ export interface ContainerInfo {
 
 interface ContainerCardProps {
   container: ContainerInfo;
-  readOnly?: boolean;
-  onStart?: (id: string, host: string) => void;
-  onStop?: (id: string, host: string) => void;
-  onRestart?: (id: string, host: string) => void;
-  onRemove?: (id: string, host: string) => void;
-  onClick?: (id: string, host: string) => void;
+  readOnly: boolean;
+  busy: boolean;
+  onAction: (id: string, host: string, action: "start" | "stop" | "restart" | "remove") => void;
 }
 
 const stateStyles: Record<string, string> = {
@@ -36,66 +36,67 @@ const stateStyles: Record<string, string> = {
   dead: "status-stopped",
 };
 
-const ContainerCard = ({
-  container,
-  readOnly = false,
-  onStart,
-  onStop,
-  onRestart,
-  onRemove,
-  onClick,
-}: ContainerCardProps) => {
-  const host = container.host || "";
+const ContainerCard = ({ container, readOnly, busy, onAction }: ContainerCardProps) => {
+  const [confirming, setConfirming] = useState(false);
+  const { id, host = "", name, state, historicalStats } = container;
+  const target = host ? `${name} on ${host}` : name;
 
   return (
-    <div
-      className="glass-panel rounded-xl p-4 animate-fade-in cursor-pointer active:scale-[0.98] transition-transform"
-      onClick={() => onClick?.(container.id, host)}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <div className={cn("status-dot", stateStyles[container.state])} />
-            <span className="font-semibold text-sm truncate">{container.name}</span>
-          </div>
-          <p className="text-xs text-content-subtle truncate font-mono">{container.image}</p>
-          <p className="text-xs text-content-subtle mt-1">{container.status}</p>
-          {container.historicalStats && (
-            <p className="text-[10px] text-content-subtle mt-1">
-              1h avg: CPU {container.historicalStats.cpu_1h.toFixed(1)}% / RAM {container.historicalStats.memory_1h.toFixed(1)}%
-            </p>
-          )}
-          <div className="flex items-center gap-2 mt-0.5">
-            {container.host && (
-              <p className="text-[10px] text-content-subtle">{container.host}</p>
-            )}
-            {container.labels?.["coolify.managed"] === "true" && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-feedback-info-foreground/20 text-feedback-info-foreground font-medium">Coolify</span>
-            )}
-          </div>
+    <article className="glass-panel rounded-xl p-4">
+      <Link
+        to={`/container/${encodeURIComponent(id)}?host=${encodeURIComponent(host)}`}
+        aria-label={`View ${target}`}
+        className="block space-y-1 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        <div className="flex items-center gap-2">
+          <div className={cn("status-dot shrink-0", stateStyles[state])} />
+          <span className="font-semibold text-sm truncate">{name}</span>
         </div>
-        {!readOnly && (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-            {container.state !== "running" && (
-              <Button appearance="ghost" size="large" className="h-7 w-7" onClick={() => onStart?.(container.id, host)}>
-                <Play className="h-3.5 w-3.5 text-feedback-success-foreground" />
-              </Button>
-            )}
-            {container.state === "running" && (
-              <Button appearance="ghost" size="large" className="h-7 w-7" onClick={() => onStop?.(container.id, host)}>
-                <Square className="h-3.5 w-3.5 text-feedback-danger-foreground" />
-              </Button>
-            )}
-            <Button appearance="ghost" size="large" className="h-7 w-7" onClick={() => onRestart?.(container.id, host)}>
-              <RotateCw className="h-3.5 w-3.5" />
-            </Button>
-            <Button appearance="ghost" size="large" className="h-7 w-7" onClick={() => onRemove?.(container.id, host)}>
-              <Trash2 className="h-3.5 w-3.5 text-feedback-danger-foreground" />
-            </Button>
-          </div>
+        <p className="text-sm text-content-subtle truncate font-mono">{container.image}</p>
+        <p className="text-sm text-content-subtle">{container.status}</p>
+        {historicalStats && (
+          <p className="text-sm text-content-subtle">
+            1h avg: CPU {historicalStats.cpu_1h.toFixed(1)}% / RAM {historicalStats.memory_1h.toFixed(1)}%
+          </p>
         )}
-      </div>
-    </div>
+        <div className="flex items-center gap-2">
+          {host && <p className="text-sm text-content-subtle truncate">{host}</p>}
+          {container.labels?.["coolify.managed"] === "true" && (
+            <span className="text-xs px-1.5 py-0.5 rounded-full bg-feedback-info-foreground/20 text-feedback-info-foreground">Coolify</span>
+          )}
+        </div>
+      </Link>
+      {!readOnly && host && (
+        <div className="flex gap-2 mt-2 pt-2 border-t border-surface-border">
+          {state === "running" ? (
+            <IconButton aria-label={`Stop ${target}`} disabled={busy} onClick={() => onAction(id, host, "stop")}>
+              <Square className="size-4 text-feedback-danger-foreground" />
+            </IconButton>
+          ) : (
+            <IconButton aria-label={`Start ${target}`} disabled={busy} onClick={() => onAction(id, host, "start")}>
+              <Play className="size-4 text-feedback-success-foreground" />
+            </IconButton>
+          )}
+          <IconButton aria-label={`Restart ${target}`} disabled={busy} onClick={() => onAction(id, host, "restart")}>
+            <RotateCw className="size-4" />
+          </IconButton>
+          <IconButton aria-label={`Remove ${target}`} className="ml-auto" disabled={busy} onClick={() => setConfirming(true)}>
+            <Trash2 className="size-4 text-feedback-danger-foreground" />
+          </IconButton>
+          {confirming && (
+            <ConfirmDialog
+              open
+              onOpenChange={setConfirming}
+              title="Remove container?"
+              description={`Remove ${target}? Data in its writable layer will be lost.`}
+              destructive
+              confirmLabel="Remove"
+              onConfirm={() => { if (!busy) onAction(id, host, "remove"); }}
+            />
+          )}
+        </div>
+      )}
+    </article>
   );
 };
 

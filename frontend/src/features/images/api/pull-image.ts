@@ -1,4 +1,4 @@
-import { getAuthToken } from "@/lib/api-client";
+import { authenticatedFetch } from "@/lib/api-client";
 import { API_BASE_URL } from "@/types/api";
 
 import type { ImagePullProgress } from "../types";
@@ -19,15 +19,8 @@ export async function* pullImage(
     image: imageName,
   });
 
-  const token = getAuthToken();
-  const headers: HeadersInit = {};
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const response = await fetch(`${IMAGES_ENDPOINT}/pull?${params}`, {
+  const response = await authenticatedFetch(`${IMAGES_ENDPOINT}/pull?${params}`, {
     method: "POST",
-    headers,
     signal,
   });
 
@@ -37,44 +30,32 @@ export async function* pullImage(
   }
 
   const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error("Response body is not readable");
-  }
+  if (!reader) throw new Error("Response body is not readable");
 
   const decoder = new TextDecoder();
   let buffer = "";
-
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
+      buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
+      buffer = done ? "" : lines.pop() ?? "";
 
       for (const line of lines) {
-        if (line.trim()) {
-          try {
-            const progress = JSON.parse(line) as ImagePullProgress;
-            yield progress;
-          } catch {
-            // Skip non-JSON lines
-          }
+        if (!line.trim()) continue;
+        const message: ImagePullProgress & { error?: string } = JSON.parse(line);
+        if (message.error || message.status === "error") {
+          throw new Error(message.error || "Image pull failed");
         }
+        if (message.status === "complete") return;
+        yield message;
       }
-    }
-
-    // Process remaining buffer
-    if (buffer.trim()) {
-      try {
-        const progress = JSON.parse(buffer) as ImagePullProgress;
-        yield progress;
-      } catch {
-        // Skip non-JSON content
-      }
+      // Docker can report an error after the HTTP headers have been sent.
+      // The server always emits a final "complete" record on success.
+      if (done) throw new Error("Pull ended before the server confirmed completion");
     }
   } finally {
+    await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }

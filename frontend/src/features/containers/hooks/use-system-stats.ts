@@ -9,6 +9,7 @@ export function useSystemStats() {
 	return useQuery({
 		queryKey: ["system-stats"],
 		queryFn: getSystemStats,
+		retry: false,
 		refetchInterval: isVisible ? 2000 : false,
 	});
 }

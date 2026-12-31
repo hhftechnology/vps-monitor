@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "@/lib/notifications";
 import isEqual from "fast-deep-equal";
 
@@ -17,6 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -42,33 +43,23 @@ function configsMatch(a: ScannerConfig | null, b: ScannerConfig | null) {
 }
 
 export function ScannerSection({ disabled = false }: ScannerSectionProps) {
-  const { data, isLoading, error } = useScannerConfig();
+  const { data, isLoading, error, refetch } = useScannerConfig();
   const updateMutation = useUpdateScannerConfig();
   const testMutation = useTestScanNotification();
-  const [draft, setDraft] = useState<ScannerConfig | null>(null);
-
-  useEffect(() => {
-    if (data) {
-      setDraft(data);
-    }
-  }, [data]);
+  const [changes, setDraft] = useState<ScannerConfig | null>(null);
+  const draft = changes ?? data;
 
   const hasChanges = useMemo(() => {
     if (!data || !draft) return false;
     return !configsMatch(data, draft);
   }, [data, draft]);
 
-  const saveConfig = async () => {
-    if (!draft) return null;
-    const updated = await updateMutation.mutateAsync(draft);
-    toast.success("Scanner configuration saved");
-    setDraft(updated);
-    return updated;
-  };
-
   const handleSave = async () => {
+    if (!draft || !hasChanges) return;
     try {
-      await saveConfig();
+      const updated = await updateMutation.mutateAsync(draft);
+      toast.success("Scanner configuration saved");
+      setDraft(updated);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save scanner configuration");
     }
@@ -76,9 +67,6 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
 
   const handleTest = async () => {
     try {
-      if (hasChanges) {
-        await saveConfig();
-      }
       await testMutation.mutateAsync();
       toast.success("Test notification sent");
     } catch (err) {
@@ -91,7 +79,11 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
       <Card>
         <CardHeader>
           <CardTitle>Scanner</CardTitle>
-          <CardDescription>Loading scanner configuration...</CardDescription>
+          <div role="status" aria-busy="true" className="space-y-4">
+            <span className="sr-only">Loading scanner settings…</span>
+            <Skeleton.Text className="max-w-48" />
+            <Skeleton className="h-10 w-full" />
+          </div>
         </CardHeader>
       </Card>
     );
@@ -103,8 +95,9 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
         <CardHeader>
           <CardTitle>Scanner</CardTitle>
           <CardDescription>
-            Failed to load scanner settings: {error?.message ?? "Unknown error"}
+            <span role="alert">Failed to load scanner settings. {error?.message}</span>
           </CardDescription>
+          <Button variant="secondary" onClick={() => void refetch()}>Retry scanner settings</Button>
         </CardHeader>
       </Card>
     );
@@ -258,6 +251,7 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
                 </p>
               </div>
               <Switch
+                aria-label="On scan complete"
                 checked={draft.notifications.onScanComplete}
                 onCheckedChange={(value) =>
                   setDraft({
@@ -279,6 +273,7 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
                 </p>
               </div>
               <Switch
+                aria-label="On bulk complete"
                 checked={draft.notifications.onBulkComplete}
                 onCheckedChange={(value) =>
                   setDraft({
@@ -374,7 +369,10 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={handleTest} disabled={busy}>
+          <p id="test-notification-help" className="w-full text-sm text-content-subtle">
+            Tests use the saved notification settings. Save your changes first to test them.
+          </p>
+          <Button variant="outline" onClick={handleTest} disabled={busy} aria-describedby="test-notification-help">
             {testMutation.isPending ? "Testing..." : "Test Notification"}
           </Button>
           <Button onClick={handleSave} disabled={busy || !hasChanges}>

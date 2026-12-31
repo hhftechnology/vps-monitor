@@ -1,8 +1,10 @@
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { IconButton } from "@/components/IconButton";
+import { Skeleton } from "@/design-system/components/Skeleton";
+import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { Button } from "@/design-system/components/Button";
-import { ArrowLeft, Loader2, Network as NetworkIcon, Box } from "lucide-react";
+import { ArrowLeft, Network as NetworkIcon, Box } from "lucide-react";
 
 interface NetworkContainer {
   container_id: string;
@@ -40,7 +42,7 @@ const NetworkDetail = () => {
   const host = searchParams.get("host") || "";
   const navigate = useNavigate();
 
-  const { data: network, isLoading, error } = useQuery({
+  const { data: network, isLoading, error, refetch } = useQuery({
     queryKey: ["network", id, host],
     queryFn: async () => {
       const res = await apiClient<NetworkDetailResponse>(
@@ -52,29 +54,36 @@ const NetworkDetail = () => {
   });
 
   return (
-    <div className="pt-4 px-4 max-w-2xl mx-auto">
+    <div className="py-4 px-4 max-w-2xl mx-auto break-words">
       <div className="flex items-center gap-3 mb-4">
-        <Button appearance="ghost" size="large" className="h-8 w-8" onClick={() => navigate(-1)}>
+        <IconButton aria-label="Go back" onClick={() => window.history.state?.idx ? navigate(-1) : navigate("/networks", { replace: true })}>
           <ArrowLeft className="h-4 w-4" />
-        </Button>
+        </IconButton>
         <div className="flex-1 min-w-0">
           <h1 className="text-lg font-bold truncate">{network?.name || id?.slice(0, 12)}</h1>
-          <p className="text-xs text-content-subtle font-mono truncate">{network?.driver} / {network?.scope}</p>
+          {network && <p className="text-xs text-content-subtle font-mono truncate">{network.driver} / {network.scope}</p>}
         </div>
       </div>
 
+      {!host && (
+        <p role="alert">Missing host. <Link className="underline" to="/networks">Choose a network from the list</Link>.</p>
+      )}
+
       {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
+        <div role="region" aria-busy="true" aria-label="Loading network details" className="space-y-4">
+          <span className="sr-only">Loading network details…</span>
+          <Skeleton className="h-48 w-full rounded-xl" />
+          <Skeleton className="h-32 w-full rounded-xl" />
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground mb-4">
+        <div role="alert" className="break-words rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground mb-4">
           <p className="font-medium">Failed to load network details</p>
           <p className="text-xs mt-1">
             {error instanceof Error ? error.message : "Unknown error"}
           </p>
+          <Button appearance="secondary" className="mt-2" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
 
@@ -150,19 +159,19 @@ const NetworkDetail = () => {
               </h2>
               <div className="space-y-2">
                 {network.connected_containers.map((c) => (
-                  <div
+                  <Link
                     key={c.container_id}
                     className="flex items-center gap-3 p-2 rounded-lg bg-surface-background-subtle/50 cursor-pointer"
-                    onClick={() => navigate(`/container/${c.container_id}?host=${encodeURIComponent(host)}`)}
+                    to={`/container/${encodeURIComponent(c.container_id)}?host=${encodeURIComponent(host)}`}
                   >
                     <Box className="h-4 w-4 text-content-subtle shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-medium truncate">{c.container_name}</p>
                       {c.ipv4_address && (
-                        <p className="text-[10px] text-content-subtle font-mono">{c.ipv4_address}</p>
+                        <p className="text-xs text-content-subtle font-mono">{c.ipv4_address}</p>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </div>

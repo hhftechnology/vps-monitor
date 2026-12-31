@@ -87,10 +87,7 @@ export function useContainerAction() {
       action: "start" | "stop" | "restart" | "remove";
       host: string;
     }) => {
-      const endpoint =
-        action === "remove"
-          ? `/api/v1/containers/${id}/remove?host=${encodeURIComponent(host)}`
-          : `/api/v1/containers/${id}/${action}?host=${encodeURIComponent(host)}`;
+      const endpoint = `/api/v1/containers/${encodeURIComponent(id)}/${action}?host=${encodeURIComponent(host)}`;
       return apiClient<{ message?: string; status?: string }>(endpoint, { method: "POST" });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["containers"] }),

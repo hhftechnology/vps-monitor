@@ -1,3 +1,4 @@
+import { ResourceListStatus } from "@/components/ResourceListStatus";
 import { useMemo, useState } from "react";
 import { Activity, Play, Square, Search, Loader2 } from "lucide-react";
 
@@ -41,8 +42,8 @@ function StatsCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-semibold truncate">{name}</p>
-          <p className="text-[10px] text-content-subtle font-mono truncate">{image}</p>
-          <p className="text-[10px] text-content-subtle mt-1">{host}</p>
+          <p className="text-sm text-content-subtle font-mono truncate">{image}</p>
+          <p className="text-sm text-content-subtle mt-1">{host}</p>
         </div>
         <Button size="default" appearance={enabled ? "secondary" : "primary"} onClick={onToggle} className="gap-1.5 shrink-0">
           {enabled ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -85,7 +86,7 @@ function StatsCard({
               <span className="font-medium">{formatPercent(stats.memory_percent, 1)}</span>
             </div>
             <ProgressBar aria-label="Progress" valueLabel={false} value={Math.min(stats.memory_percent, 100)} className="h-2" />
-            <p className="text-[10px] text-content-subtle">
+            <p className="text-sm text-content-subtle">
               {formatBytes(stats.memory_usage)} / {formatBytes(stats.memory_limit)}
             </p>
           </div>
@@ -101,7 +102,7 @@ function StatsCard({
             </div>
           </div>
 
-          <p className="text-[10px] text-content-subtle">
+          <p className="text-sm text-content-subtle">
             {isConnected ? "Streaming live" : "Stream disconnected"}
           </p>
         </>
@@ -111,7 +112,7 @@ function StatsCard({
 }
 
 const Stats = () => {
-  const { data, isLoading, error } = useContainers();
+  const { data, isLoading, error, isRefetching, refetch } = useContainers();
   const [search, setSearch] = useState("");
   const [enabledContainers, setEnabledContainers] = useState<Set<string>>(new Set());
 
@@ -150,7 +151,7 @@ const Stats = () => {
           <h1 className="text-xl font-bold">Stats</h1>
           <p className="text-xs text-content-subtle mt-1">Live monitoring for running containers</p>
         </div>
-        <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-[10px] text-content-subtle">
+        <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-sm text-content-subtle">
           {enabledContainers.size} streaming
         </span>
       </div>
@@ -158,6 +159,7 @@ const Stats = () => {
       <div className="relative mb-3">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-content-subtle" />
         <Input
+          aria-label="Search running containers"
           placeholder="Search running containers..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -180,22 +182,12 @@ const Stats = () => {
         >
           {allEnabled ? "Stop all" : "Start all"}
         </Button>
-        <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-[10px] text-content-subtle self-center">
-          {filteredContainers.length} running
+        <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-sm text-content-subtle self-center">
+          {data && !error ? filteredContainers.length : "—"} running
         </span>
       </div>
 
-      {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-3 text-sm text-feedback-danger-foreground">
-          Failed to load containers: {error.message}
-        </div>
-      )}
+      <ResourceListStatus resource="containers" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={!!data} />
 
       {!isLoading && !error && filteredContainers.length === 0 && (
         <div className="rounded-xl bg-surface-background-subtle/60 px-4 py-8 text-center text-sm text-content-subtle">
@@ -203,6 +195,7 @@ const Stats = () => {
           {runningContainers.length === 0
             ? "No running containers found."
             : "No running containers match your search."}
+          {search && <Button appearance="secondary" className="mt-3 block mx-auto" onClick={() => setSearch("")}>Clear search</Button>}
         </div>
       )}
 

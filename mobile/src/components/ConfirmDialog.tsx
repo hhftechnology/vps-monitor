@@ -24,8 +24,8 @@ const ConfirmDialog = ({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialog.Popup className="max-w-sm">
         <AlertDialog.Title>{title}</AlertDialog.Title>
-        <AlertDialog.Description>{description}</AlertDialog.Description>
-        <div className="flex justify-end gap-2">
+        <AlertDialog.Body className="break-words"><AlertDialog.Description>{description}</AlertDialog.Description></AlertDialog.Body>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button appearance={destructive ? "destructive" : "primary"} onClick={() => {
             onConfirm();

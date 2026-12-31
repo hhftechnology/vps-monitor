@@ -33,6 +33,14 @@ describe("Login page", () => {
     mockLogin.mockResolvedValue(undefined);
   });
 
+  it("names the theme and password controls and updates the password action", () => {
+    render(<Login />);
+    expect(screen.getByRole("button", { name: "Use dark theme" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide password" })).toBeEnabled();
+  });
+
   it("shows proxy fields only in proxy mode and disables submit until complete", async () => {
     render(<Login />);
 

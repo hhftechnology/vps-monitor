@@ -86,7 +86,7 @@ function colorizeJson(
 
 			if (match[1]) {
 				parts.push(
-					<span key={partIdx++} className="text-blue-600 dark:text-blue-400">
+					<span key={partIdx++} className="text-decorative-blue-foreground">
 						{match[1]}
 					</span>,
 				);
@@ -94,10 +94,10 @@ function colorizeJson(
 			} else {
 				const token = match[2] ?? match[3] ?? match[4];
 				const className = match[2]
-					? "text-green-600 dark:text-green-400"
+					? "text-decorative-green-foreground"
 					: match[3]
-						? "text-orange-600 dark:text-orange-400"
-						: "text-purple-600 dark:text-purple-400";
+						? "text-decorative-orange-foreground"
+						: "text-decorative-purple-foreground";
 				if (fieldKey && onFieldClick) {
 					// SAFETY: a string token is JSON written by JSON.stringify.
 					const value = match[2] ? (JSON.parse(token) as string) : token;

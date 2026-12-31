@@ -52,7 +52,7 @@ interface ContainersToolbarProps {
 	onDateRangeClear: () => void;
 	onRefresh: () => void;
 	isFetching: boolean;
-	stateCounts: StateCounts;
+	stateCounts: StateCounts | undefined;
 	stateFilter: string;
 	onStateFilterChange: (value: string) => void;
 }

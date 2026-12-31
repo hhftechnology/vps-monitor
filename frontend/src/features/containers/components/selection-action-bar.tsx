@@ -75,7 +75,7 @@ export function SelectionActionBar({
 						"h-7 px-3 text-xs font-medium gap-1.5",
 						"transition-all duration-200",
 						"shadow-sm hover:shadow",
-						copied && "bg-emerald-600 hover:bg-emerald-600",
+						copied && "bg-feedback-success-background text-feedback-success-foreground hover:bg-feedback-success-background",
 					)}
 				>
 					{copied ? (

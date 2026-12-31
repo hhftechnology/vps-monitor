@@ -87,7 +87,7 @@ export function ConfirmActionDialog({
 					<AlertDialogAction
 						className={`flex items-center gap-2 ${
 							action?.type === "remove"
-								? "bg-destructive text-white hover:bg-destructive/90"
+								? "bg-action-destructive-background text-action-destructive-foreground hover:bg-action-destructive-background-hover"
 								: ""
 						}`}
 						onClick={onConfirm}

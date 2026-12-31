@@ -1,9 +1,11 @@
+import { IconButton } from "@/components/IconButton";
+import { ResourceListStatus } from "@/components/ResourceListStatus";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertManagement } from "@/components/AlertManagement";
 import { useContainers } from "@/hooks/use-containers";
 import { apiClient } from "@/lib/api-client";
 import { useState } from "react";
-import { Loader2, AlertTriangle, Check, RefreshCcw } from "lucide-react";
+import { AlertTriangle, Check, RefreshCcw } from "lucide-react";
 import { Button } from "@/design-system/components/Button";
 import { toast } from "@/lib/notifications";
 
@@ -69,7 +71,7 @@ const Alerts = () => {
     ? alerts
     : alerts.filter((alert) => !alert.acknowledged);
 
-  const { mutate: ack } = useMutation({
+  const { mutate: ack, isPending: isAckPending } = useMutation({
     mutationFn: (id: string) => apiClient(`/api/v1/alerts/${id}/acknowledge`, { method: "POST" }),
     onSuccess: () => {
       toast.success("Alert acknowledged");
@@ -96,19 +98,17 @@ const Alerts = () => {
   });
 
   return (
-    <div className="pt-4 px-4 max-w-2xl mx-auto">
+    <div className="mx-auto max-w-2xl p-4 break-words">
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-xl font-bold">Alerts</h1>
         <div className="flex items-center gap-2">
-          <Button
-            appearance="ghost"
-            size="large"
-            className="h-8 w-8"
+          <IconButton
+            aria-label="Refresh alerts"
             onClick={() => refetch()}
             disabled={isRefetching}
           >
             <RefreshCcw className={`h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`} />
-          </Button>
+          </IconButton>
           {(data?.unacknowledgedCount ?? 0) > 0 && (
             <span className="text-xs bg-feedback-danger-foreground/15 text-feedback-danger-foreground px-2 py-1 rounded-full font-medium">
               {data?.unacknowledgedCount} unacknowledged
@@ -127,7 +127,7 @@ const Alerts = () => {
                 {config.enabled ? "Monitoring enabled" : "Monitoring disabled"}
               </p>
             </div>
-            <span className={`rounded-full px-2 py-1 text-[10px] font-medium ${
+            <span className={`rounded-full px-2 py-1 text-xs font-medium ${
               config.enabled
                 ? "bg-feedback-success-foreground/15 text-feedback-success-foreground"
                 : "bg-surface-background-subtle text-content-subtle"
@@ -144,40 +144,29 @@ const Alerts = () => {
         </div>
       )}
 
-      <div className="flex items-center gap-2 mb-4">
+      <div className="flex flex-wrap items-center gap-2 mb-4">
         <Button appearance={showAcknowledged ? "primary" : "secondary"} size="default" onClick={() => setShowAcknowledged(!showAcknowledged)}>
           {showAcknowledged ? "Hide acknowledged" : "Show acknowledged"}
         </Button>
         {(data?.unacknowledgedCount ?? 0) > 0 && (
-          <Button size="default" onClick={() => ackAll()} disabled={readOnly || isAckAllPending}>
+          <Button size="default" onClick={() => ackAll()} disabled={readOnly || isAckAllPending || isAckPending || !!error}>
             {isAckAllPending ? "Acknowledging..." : "Acknowledge all"}
           </Button>
         )}
       </div>
 
-      {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground mb-4">
-          <p className="font-medium">Failed to load alerts</p>
-          <p className="text-xs mt-1">
-            {error instanceof Error ? error.message : "Unknown error"}
-          </p>
-        </div>
-      )}
+      <ResourceListStatus resource="alerts" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={!!data} />
 
       <div className="space-y-3">
-        {filteredAlerts.length === 0 && !isLoading && (
-          <p className="text-center text-content-subtle text-sm py-10">No alerts</p>
+        {filteredAlerts.length === 0 && !isLoading && !error && (
+          <p className="text-center text-content-subtle text-sm py-10">
+            {alerts.length ? "All alerts acknowledged. Select Show acknowledged to see them." : "No alerts. New alerts will appear here."}
+          </p>
         )}
         {filteredAlerts.map((alert) => (
           <div
             key={alert.id}
-            className={`glass-panel rounded-xl p-4 animate-fade-in ${
+            className={`glass-panel rounded-xl p-4 ${
               alert.acknowledged ? "opacity-60" : ""
             }`}
           >
@@ -189,21 +178,21 @@ const Alerts = () => {
                 <p className="font-semibold text-sm">{alert.type.replace(/_/g, " ")}</p>
                 <p className="text-xs text-content-subtle mt-0.5">{alert.message}</p>
                 {alert.container_name && (
-                  <p className="text-[10px] text-content-subtle mt-0.5">{alert.container_name}</p>
+                  <p className="text-xs text-content-subtle mt-0.5">{alert.container_name}</p>
                 )}
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex flex-wrap items-center gap-2 mt-1">
                   {alert.timestamp && (
-                    <span className="text-[10px] text-content-subtle">{formatTimestamp(alert.timestamp)}</span>
+                    <span className="text-xs text-content-subtle">{formatTimestamp(alert.timestamp)}</span>
                   )}
                   {alert.host && (
-                    <span className="text-[10px] text-content-subtle">{alert.host}</span>
+                    <span className="text-xs text-content-subtle">{alert.host}</span>
                   )}
                 </div>
               </div>
               {!alert.acknowledged && (
-                <Button appearance="ghost" size="large" className="h-7 w-7 shrink-0" disabled={readOnly} onClick={() => ack(alert.id)}>
+                <IconButton aria-label={`Acknowledge ${alert.type.replace(/_/g, " ")} for ${alert.container_name || alert.host}`} disabled={readOnly || isAckPending || isAckAllPending || !!error} onClick={() => ack(alert.id)}>
                   <Check className="h-3.5 w-3.5 text-feedback-success-foreground" />
-                </Button>
+                </IconButton>
               )}
             </div>
           </div>

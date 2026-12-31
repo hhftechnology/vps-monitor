@@ -1060,7 +1060,7 @@ export function LogViewer({
 
 	const coverageBanner =
 		missingSources.length > 0 ? (
-			<div className="flex shrink-0 items-start gap-3 border-b border-amber-500/40 bg-amber-500/5 px-3 py-2">
+			<div className="flex shrink-0 items-start gap-3 border-b border-feedback-warning-highlight/40 bg-feedback-warning-background/25 px-3 py-2">
 				<div className="min-w-0 flex-1">
 					<p className="text-base font-medium sm:text-sm">
 						Incomplete: {missingSources.length} source

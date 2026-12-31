@@ -1,9 +1,9 @@
 import type { CollectionLabel, CollectionTone } from "./collection-health";
 
 const TONE_CLASS = {
-	ok: "text-emerald-700 dark:text-emerald-400",
-	pending: "text-amber-700 dark:text-amber-400",
-	bad: "font-medium text-rose-700 dark:text-rose-400",
+	ok: "text-feedback-success-foreground",
+	pending: "text-feedback-warning-foreground",
+	bad: "font-medium text-feedback-danger-foreground",
 	muted: "text-muted-foreground",
 } satisfies Record<CollectionTone, string>;
 

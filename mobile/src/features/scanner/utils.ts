@@ -12,11 +12,9 @@ const severityOrder: Record<SeverityLevel, number> = {
 export function getSeverityClass(severity: SeverityLevel) {
   switch (severity) {
     case "Critical":
-      return "bg-feedback-danger-foreground/15 text-feedback-danger-foreground";
     case "High":
       return "bg-feedback-danger-foreground/15 text-feedback-danger-foreground";
     case "Medium":
-      return "bg-feedback-warning-foreground/15 text-feedback-warning-foreground";
     case "Low":
       return "bg-feedback-warning-foreground/15 text-feedback-warning-foreground";
     case "Negligible":
@@ -27,7 +25,7 @@ export function getSeverityClass(severity: SeverityLevel) {
 }
 
 export function sortVulnerabilities(result: ScanResult) {
-  return [...result.vulnerabilities].sort((a, b) => {
+  return [...(result.vulnerabilities ?? [])].sort((a, b) => {
     const severityDiff = severityOrder[a.severity] - severityOrder[b.severity];
     if (severityDiff !== 0) return severityDiff;
     const packageDiff = a.package.localeCompare(b.package);

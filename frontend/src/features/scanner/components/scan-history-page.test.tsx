@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScanHistoryPage } from "./scan-history-page";
 
+vi.mock("@/features/containers/hooks/use-containers-query", () => ({
+  useContainersQuery: () => ({ data: { readOnly: true } }),
+}));
+
 const mockUseScanHistory = vi.fn();
 const mockUseScanHistoryDetail = vi.fn();
 const mockUseScannedImages = vi.fn();
@@ -81,6 +85,21 @@ describe("ScanHistoryPage", () => {
     });
     mockUseDeleteScanHistory.mockReturnValue({ isPending: false, mutate: vi.fn() });
     mockExportScanHistory.mockResolvedValue(undefined);
+  });
+
+  it("offers a retry instead of claiming empty history on failure", () => {
+    const refetch = vi.fn();
+    mockUseScanHistory.mockReturnValue({ isError: true, refetch });
+    render(<ScanHistoryPage />);
+    expect(screen.getByRole("alert").textContent).toMatch(/could not load/i);
+    expect(screen.queryByText(/no .* history found/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("hides destructive actions on a read-only host", () => {
+    render(<ScanHistoryPage />);
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
   it("renders the date sort as an explicit button with aria-sort", () => {

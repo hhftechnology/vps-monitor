@@ -21,69 +21,39 @@ interface TerminalProps {
 	host: string;
 }
 
-const LIGHT_THEME: ITheme = {
-	background: "#ffffff",
-	foreground: "#1a1a1a",
-	cursor: "#2563eb",
-	cursorAccent: "#ffffff",
-	selectionBackground: "rgba(37, 99, 235, 0.15)",
-	selectionInactiveBackground: "rgba(0, 0, 0, 0.08)",
-	black: "#000000",
-	red: "#dc2626",
-	green: "#16a34a",
-	yellow: "#ca8a04",
-	blue: "#2563eb",
-	magenta: "#9333ea",
-	cyan: "#0891b2",
-	white: "#6b7280",
-	brightBlack: "#374151",
-	brightRed: "#ef4444",
-	brightGreen: "#22c55e",
-	brightYellow: "#eab308",
-	brightBlue: "#3b82f6",
-	brightMagenta: "#a855f7",
-	brightCyan: "#06b6d4",
-	brightWhite: "#1f2937",
-};
-
-const DARK_THEME: ITheme = {
-	background: "#1c1c1c",
-	foreground: "#e4e4e7",
-	cursor: "#3b82f6",
-	cursorAccent: "#1c1c1c",
-	selectionBackground: "rgba(59, 130, 246, 0.3)",
-	selectionInactiveBackground: "rgba(255, 255, 255, 0.08)",
-	black: "#27272a",
-	red: "#f87171",
-	green: "#4ade80",
-	yellow: "#facc15",
-	blue: "#60a5fa",
-	magenta: "#c084fc",
-	cyan: "#22d3ee",
-	white: "#a1a1aa",
-	brightBlack: "#52525b",
-	brightRed: "#fca5a5",
-	brightGreen: "#86efac",
-	brightYellow: "#fde047",
-	brightBlue: "#93c5fd",
-	brightMagenta: "#d8b4fe",
-	brightCyan: "#67e8f9",
-	brightWhite: "#fafafa",
-};
-
-function getTerminalTheme(resolvedTheme: string | undefined): ITheme {
-	// resolvedTheme can be undefined before next-themes mounts; fall back to
-	// the DOM class that next-themes injects synchronously via a script tag.
-	const isDark =
-		resolvedTheme === "dark" ||
-		(resolvedTheme === undefined &&
-			document.documentElement.classList.contains("dark"));
-	return isDark ? DARK_THEME : LIGHT_THEME;
+function getTerminalTheme(): ITheme {
+	// Resolve the actual YADS colors before passing them to the canvas renderer.
+	const styles = getComputedStyle(document.documentElement);
+	const color = (token: string) => styles.getPropertyValue("--" + token).trim();
+	return {
+		background: color("surface-canvas"),
+		foreground: color("content-primary"),
+		cursor: color("content-emphasized"),
+		cursorAccent: color("surface-canvas"),
+		selectionBackground: color("surface-background-emphasized"),
+		selectionInactiveBackground: color("surface-background-subtle"),
+		black: color("content-primary"),
+		red: color("decorative-red-highlight"),
+		green: color("decorative-green-highlight"),
+		yellow: color("decorative-yellow-highlight"),
+		blue: color("decorative-blue-highlight"),
+		magenta: color("decorative-purple-highlight"),
+		cyan: color("decorative-cyan-highlight"),
+		white: color("content-subtle"),
+		brightBlack: color("content-subtle"),
+		brightRed: color("decorative-red-foreground"),
+		brightGreen: color("decorative-green-foreground"),
+		brightYellow: color("decorative-yellow-foreground"),
+		brightBlue: color("decorative-blue-foreground"),
+		brightMagenta: color("decorative-purple-foreground"),
+		brightCyan: color("decorative-cyan-foreground"),
+		brightWhite: color("content-emphasized"),
+	};
 }
 
 const createTerminal = (theme: ITheme) => {
 	const term = new XTerm({
-		cursorBlink: true,
+		cursorBlink: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
 		cursorStyle: "bar",
 		cursorWidth: 5,
 		scrollback: 10000,
@@ -91,8 +61,9 @@ const createTerminal = (theme: ITheme) => {
 		fastScrollSensitivity: 5,
 		theme,
 		fontFamily:
-			'"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, "Courier New", monospace',
+			'"Geist Mono", "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, "Courier New", monospace',
 		fontSize: 14,
+		minimumContrastRatio: 4.5,
 		lineHeight: 1.5,
 		letterSpacing: 0.5,
 		allowProposedApi: true,
@@ -136,14 +107,10 @@ export function Terminal({ containerId, host }: TerminalProps) {
 	const [isConnected, setIsConnected] = useState(false);
 	const [isReconnecting, setIsReconnecting] = useState(false);
 
-	// connect() reads the theme through this ref so a theme change never
-	// reconnects the session; the effect below restyles it in place.
-	const resolvedThemeRef = useRef(resolvedTheme);
-
+	// Restyle the current terminal without reconnecting the session.
 	useEffect(() => {
-		resolvedThemeRef.current = resolvedTheme;
 		if (xtermRef.current) {
-			xtermRef.current.options.theme = getTerminalTheme(resolvedTheme);
+			xtermRef.current.options.theme = getTerminalTheme();
 		}
 	}, [resolvedTheme]);
 
@@ -186,9 +153,7 @@ export function Terminal({ containerId, host }: TerminalProps) {
 		let fitAddon = fitAddonRef.current;
 
 		if (!term || !fitAddon) {
-			const created = createTerminal(
-				getTerminalTheme(resolvedThemeRef.current),
-			);
+			const created = createTerminal(getTerminalTheme());
 			term = created.term;
 			fitAddon = created.fitAddon;
 
@@ -317,7 +282,7 @@ export function Terminal({ containerId, host }: TerminalProps) {
 				<div className="flex items-center gap-2">
 					<div className="flex items-center gap-1.5">
 						<div
-							className={`size-2 rounded-full ${isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"}`}
+							className={`size-2 rounded-full ${isConnected ? "bg-feedback-success-highlight" : "bg-feedback-danger-highlight"}`}
 						/>
 						<span className="text-xs font-medium text-muted-foreground">
 							{isConnected ? "Connected" : "Disconnected"}

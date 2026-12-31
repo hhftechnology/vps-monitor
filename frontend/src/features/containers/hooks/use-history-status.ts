@@ -3,9 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { getHistoryStatus } from "../api/get-history";
 
 // Whether the server persists logs at all. The answer only changes on a server
-// restart, so it is fetched once and cached for the session. A failure (older
-// server without the endpoint) is treated as "not enabled" by the callers,
-// which read `data?.enabled`.
+// restart, so a successful status can be cached for the session. Callers
+// must distinguish a failed lookup from an explicit disabled response.
 export function useHistoryStatus(enabled = true) {
 	return useQuery({
 		queryKey: ["history", "status"],

@@ -154,7 +154,7 @@ export function SBOMDialog({ isOpen, onOpenChange, imageRef, host, onJobCreated 
         {regenBlocked ? (
           <div className="space-y-4">
             <div className="flex items-center gap-3 rounded-md bg-muted p-4">
-              <FileCheck2Icon className="size-5 shrink-0 text-green-500" />
+              <FileCheck2Icon className="size-5 shrink-0 text-feedback-success-foreground" />
               <div>
                 <p className="font-medium">Already generated</p>
                 <p className="text-sm text-muted-foreground">
@@ -215,7 +215,7 @@ export function SBOMDialog({ isOpen, onOpenChange, imageRef, host, onJobCreated 
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium text-green-700 dark:text-green-400">SBOM Details</p>
+                <p className="font-medium text-feedback-success-foreground">SBOM Details</p>
                 <p className="text-sm text-muted-foreground">
                   Format: {format === "spdx-json" ? "SPDX" : "CycloneDX"} JSON &bull; {components.length} components found
                 </p>

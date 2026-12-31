@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowUpDownIcon, ExternalLinkIcon, SearchIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@/design-system/components/Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,14 +28,10 @@ const severityOrder: Record<SeverityLevel, number> = {
   Unknown: 5,
 };
 
-const severityColors: Record<SeverityLevel, string> = {
-  Critical: "bg-red-600 text-white hover:bg-red-600",
-  High: "bg-red-500 text-white hover:bg-red-500",
-  Medium: "bg-orange-500 text-white hover:bg-orange-500",
-  Low: "bg-yellow-500 text-white hover:bg-yellow-500",
-  Negligible: "bg-gray-400 text-white hover:bg-gray-400",
-  Unknown: "bg-gray-300 text-gray-700 hover:bg-gray-300",
-};
+const severityColors = {
+  Critical: "red", High: "orange", Medium: "amber",
+  Low: "yellow", Negligible: "blue", Unknown: "neutral",
+} as const;
 
 type SortField = "severity" | "id" | "package";
 type SortDir = "asc" | "desc";
@@ -90,6 +86,7 @@ export function ScanResultsTable({ vulnerabilities }: ScanResultsTableProps) {
       <div className="relative">
         <SearchIcon className="absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
         <Input
+          aria-label="Filter vulnerabilities"
           placeholder="Filter vulnerabilities..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -173,7 +170,7 @@ export function ScanResultsTable({ vulnerabilities }: ScanResultsTableProps) {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Badge className={severityColors[vuln.severity]}>
+                    <Badge color={severityColors[vuln.severity]}>
                       {vuln.severity.toLowerCase()}
                     </Badge>
                   </TableCell>
@@ -181,7 +178,7 @@ export function ScanResultsTable({ vulnerabilities }: ScanResultsTableProps) {
                   <TableCell className="font-mono text-sm">{vuln.installed_version}</TableCell>
                   <TableCell className="font-mono text-sm">
                     {vuln.fixed_version ? (
-                      <span className="text-green-600">{vuln.fixed_version}</span>
+                      <span className="text-feedback-success-foreground">{vuln.fixed_version}</span>
                     ) : (
                       <span className="text-muted-foreground">-</span>
                     )}

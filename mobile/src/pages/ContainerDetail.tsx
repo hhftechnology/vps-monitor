@@ -1,3 +1,5 @@
+import { IconButton } from "@/components/IconButton";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { Checkbox } from "@/design-system/components/Checkbox";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
@@ -61,13 +63,13 @@ const ContainerDetail = () => {
   const host = searchParams.get("host") || "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: containersData } = useContainers();
+  const { data: containersData, error: accessError, refetch: retryAccess } = useContainers();
   const [activeTab, setActiveTab] = useState("logs");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  const readOnly = containersData?.readOnly ?? true;
+  const readOnly = !!accessError || containersData?.readOnly !== false;
 
-  const { data: container, isLoading, error } = useQuery({
+  const { data: container, isLoading, error, refetch } = useQuery({
     queryKey: ["container", id, host],
     queryFn: async () => {
       const data = await apiClient<ContainerDetailResponse>(
@@ -97,7 +99,7 @@ const ContainerDetail = () => {
   const isRunning = container?.state === "running";
 
   const handleAction = async (action: "start" | "stop" | "restart") => {
-    if (!id || !host) return;
+    if (!id || !host || readOnly || !container || error || actionLoading) return;
 
     setActionLoading(action);
     try {
@@ -106,7 +108,7 @@ const ContainerDetail = () => {
         { method: "POST" },
       );
       toast[result?.status === "pending" ? "info" : "success"](
-        result?.message || `Container ${action}ed successfully`,
+        result?.message || (result?.status === "pending" ? "Container action queued" : `Container ${action === "stop" ? "stopped" : action + "ed"}`),
       );
       queryClient.invalidateQueries({ queryKey: ["container", id, host] });
       queryClient.invalidateQueries({ queryKey: ["containers"] });
@@ -123,27 +125,25 @@ const ContainerDetail = () => {
   const containerName = container?.name?.replace(/^\//, "") || id?.slice(0, 12);
 
   return (
-    <div className="pt-4 px-4 max-w-2xl mx-auto">
-      <div className="flex items-center gap-3 mb-4">
-        <Button appearance="ghost" size="large" className="h-8 w-8" onClick={() => navigate(-1)}>
+    <div className="py-4 px-4 max-w-2xl mx-auto">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <IconButton aria-label="Go back" onClick={() => window.history.state?.idx ? navigate(-1) : navigate("/", { replace: true })}>
           <ArrowLeft className="h-4 w-4" />
-        </Button>
+        </IconButton>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-bold truncate">{containerName}</h1>
             {isCoolifyManaged && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-feedback-info-foreground/20 text-feedback-info-foreground font-medium shrink-0">Coolify</span>
+              <span className="text-xs px-1.5 py-0.5 rounded-full bg-feedback-info-foreground/20 text-feedback-info-foreground font-medium shrink-0">Coolify</span>
             )}
           </div>
           <p className="text-xs text-content-subtle font-mono truncate">{container?.image}</p>
         </div>
-        {!readOnly && (
-          <div className="flex gap-1">
+        {!readOnly && container && !error && (
+          <div className="flex w-full justify-end gap-2 sm:w-auto">
             {container?.state !== "running" && (
-              <Button
-                appearance="ghost"
-                size="large"
-                className="h-8 w-8"
+              <IconButton
+                aria-label={`Start ${containerName} on ${host}`}
                 disabled={!!actionLoading}
                 onClick={() => handleAction("start")}
               >
@@ -152,13 +152,11 @@ const ContainerDetail = () => {
                 ) : (
                   <Play className="h-4 w-4 text-feedback-success-foreground" />
                 )}
-              </Button>
+              </IconButton>
             )}
             {container?.state === "running" && (
-              <Button
-                appearance="ghost"
-                size="large"
-                className="h-8 w-8"
+              <IconButton
+                aria-label={`Stop ${containerName} on ${host}`}
                 disabled={!!actionLoading}
                 onClick={() => handleAction("stop")}
               >
@@ -167,12 +165,10 @@ const ContainerDetail = () => {
                 ) : (
                   <Square className="h-4 w-4 text-feedback-danger-foreground" />
                 )}
-              </Button>
+              </IconButton>
             )}
-            <Button
-              appearance="ghost"
-              size="large"
-              className="h-8 w-8"
+            <IconButton
+              aria-label={`Restart ${containerName} on ${host}`}
               disabled={!!actionLoading}
               onClick={() => handleAction("restart")}
             >
@@ -181,12 +177,19 @@ const ContainerDetail = () => {
               ) : (
                 <RotateCw className="h-4 w-4" />
               )}
-            </Button>
+            </IconButton>
           </div>
         )}
       </div>
 
-      {readOnly && (
+      {accessError && (
+        <div role="alert" className="mb-4 space-y-2 text-sm">
+          <p>Could not verify permissions. Container actions are disabled.</p>
+          <Button appearance="secondary" onClick={() => void retryAccess()}>Retry permissions</Button>
+        </div>
+      )}
+
+      {containersData?.readOnly && !accessError && (
         <div className="mb-4 rounded-xl bg-feedback-warning-foreground/10 px-3 py-2 text-xs text-feedback-warning-foreground">
           Server is in read-only mode. Start/stop/restart, terminal access, and env edits are disabled.
         </div>
@@ -194,22 +197,25 @@ const ContainerDetail = () => {
 
       {!host && (
         <div className="mb-4 rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground">
-          Missing host parameter for this container.
+          Missing host. Choose a container from the dashboard.
         </div>
       )}
 
       {isLoading && (
-        <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
+        <div role="region" aria-busy="true" aria-label="Loading container details" className="space-y-4">
+          <span className="sr-only">Loading container details…</span>
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-56 w-full rounded-xl" />
         </div>
       )}
 
       {error && (
-        <div className="mb-4 rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground">
+        <div role="alert" className="mb-4 break-words rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground">
           <p className="font-medium">Failed to load container details</p>
           <p className="text-xs mt-1">
             {error instanceof Error ? error.message : "Unknown error"}
           </p>
+          <Button appearance="secondary" className="mt-2" onClick={() => void refetch()}>Retry</Button>
         </div>
       )}
 
@@ -374,7 +380,7 @@ function LogViewer({ containerId, host }: { containerId: string; host: string })
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           appearance={streaming ? "primary" : "secondary"}
           size="default"
@@ -384,12 +390,12 @@ function LogViewer({ containerId, host }: { containerId: string; host: string })
           {streaming ? <Pause className="h-3 w-3" /> : <PlayCircle className="h-3 w-3" />}
           {streaming ? "Pause" : "Resume"}
         </Button>
-        <Button appearance="ghost" size="large" className="h-8 w-8" onClick={() => setShowSearch(!showSearch)}>
+        <IconButton aria-label="Search logs" aria-expanded={showSearch} onClick={() => setShowSearch(!showSearch)}>
           <Search className="h-3.5 w-3.5" />
-        </Button>
-        <Button appearance="ghost" size="large" className="h-8 w-8" onClick={() => void handleDownload()}>
+        </IconButton>
+        <IconButton aria-label="Download logs" disabled={!logs.length} onClick={() => void handleDownload()}>
           <Download className="h-3.5 w-3.5" />
-        </Button>
+        </IconButton>
         <label className="flex items-center gap-1.5 ml-auto text-xs text-content-subtle cursor-pointer">
           <Checkbox aria-label="Auto-scroll" checked={autoScroll} onCheckedChange={setAutoScroll} />
           Auto-scroll
@@ -400,24 +406,26 @@ function LogViewer({ containerId, host }: { containerId: string; host: string })
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-content-subtle" />
           <Input
+            aria-label="Log search"
             placeholder="Search logs..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 h-8 text-xs"
+            size="large"
+            className="pl-7 pr-10"
           />
           {searchQuery && (
-            <Button appearance="ghost"
+            <IconButton aria-label="Clear log search"
               onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-content-subtle"
+              className="absolute right-0 top-1/2 -translate-y-1/2 text-content-subtle"
             >
-              <X className="h-3 w-3" />
-            </Button>
+              <X className="size-4" />
+            </IconButton>
           )}
         </div>
       )}
 
       {error && (
-        <div className="flex items-center gap-2 text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
+        <div role="alert" className="flex items-center gap-2 text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
         </div>
@@ -434,7 +442,7 @@ function LogViewer({ containerId, host }: { containerId: string; host: string })
       >
         {filteredLogs.length === 0 ? (
           <p className="text-content-subtle text-center py-10">
-            {streaming ? "Waiting for logs..." : "No logs"}
+            {error ? "Stream unavailable" : searchQuery ? "No matching log lines" : streaming ? "Waiting for logs..." : "No logs"}
           </p>
         ) : (
           filteredLogs.map((line, i) => {
@@ -520,13 +528,13 @@ function StatsViewer({
       {historyStats && (
         <div className="grid grid-cols-2 gap-3">
           <div className="glass-panel rounded-xl p-3 text-center">
-            <p className="text-[10px] text-content-subtle mb-1">1h CPU / RAM</p>
+            <p className="text-sm text-content-subtle mb-1">1h CPU / RAM</p>
             <p className="text-sm font-semibold">
               {historyStats.cpu_1h.toFixed(1)}% / {historyStats.memory_1h.toFixed(1)}%
             </p>
           </div>
           <div className="glass-panel rounded-xl p-3 text-center">
-            <p className="text-[10px] text-content-subtle mb-1">12h CPU / RAM</p>
+            <p className="text-sm text-content-subtle mb-1">12h CPU / RAM</p>
             <p className="text-sm font-semibold">
               {historyStats.cpu_12h.toFixed(1)}% / {historyStats.memory_12h.toFixed(1)}%
             </p>
@@ -548,11 +556,11 @@ function StatsViewer({
 
       <div className="grid grid-cols-2 gap-3">
         <div className="glass-panel rounded-xl p-3 text-center">
-          <p className="text-[10px] text-content-subtle mb-1">CPU</p>
+          <p className="text-sm text-content-subtle mb-1">CPU</p>
           <p className="text-2xl font-bold text-action-primary-background">{formatPercent(stats?.cpu_percent, 1)}</p>
         </div>
         <div className="glass-panel rounded-xl p-3 text-center">
-          <p className="text-[10px] text-content-subtle mb-1">Memory</p>
+          <p className="text-sm text-content-subtle mb-1">Memory</p>
           <p className="text-2xl font-bold text-feedback-info-foreground">
             {`${formatCompactNumber((stats?.memory_usage || 0) / (1024 * 1024), 1)} MB`}
           </p>

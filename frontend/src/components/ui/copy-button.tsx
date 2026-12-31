@@ -36,7 +36,7 @@ export function CopyButton({ value, label, className }: CopyButtonProps) {
       className={className}
     >
       {copied ? (
-        <CheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
+        <CheckIcon className="size-4 text-feedback-success-foreground" />
       ) : (
         <CopyIcon className="size-4 text-muted-foreground" />
       )}

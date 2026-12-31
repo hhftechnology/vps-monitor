@@ -89,7 +89,7 @@ interface LogToolbarProps extends StreamControls {
 }
 
 const segmentButtonClass =
-	"h-8 rounded-sm px-2.5 text-sm text-muted-foreground shadow-none hover:bg-transparent data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-xs dark:data-[active=true]:bg-input/60";
+	"h-8 rounded-sm px-2.5 text-sm text-muted-foreground shadow-none hover:bg-transparent data-[active=true]:bg-background data-[active=true]:text-foreground data-[active=true]:shadow-xs";
 
 /** "3 of 12" plus a pair of steppers — used for both matches and pins. */
 function StepNav({

@@ -17,11 +17,11 @@ import { EnvConfirmDialog } from "./env-confirm-dialog";
 const STATUS = {
 	available: {
 		label: "Update available",
-		className: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+		className: "bg-feedback-warning-background/50 text-feedback-warning-foreground",
 	},
 	current: {
 		label: "Up to date",
-		className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+		className: "bg-feedback-success-background/50 text-feedback-success-foreground",
 	},
 	unknown: { label: "Unknown", className: "bg-muted text-muted-foreground" },
 	unsupported: {

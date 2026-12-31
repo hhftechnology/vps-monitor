@@ -86,7 +86,7 @@ export function useLogSearch(searchText: string, useRegex: boolean) {
 					parts.push(
 						<mark
 							key={key++}
-							className={`px-0.5 rounded ${isCurrentMatch ? "bg-yellow-400 dark:bg-yellow-500" : "bg-yellow-200 dark:bg-yellow-700"}`}
+							className={`px-0.5 rounded ${isCurrentMatch ? "bg-feedback-warning-background text-feedback-warning-foreground ring-1 ring-feedback-warning-highlight" : "bg-feedback-warning-background/60 text-feedback-warning-foreground"}`}
 						>
 							{match[0]}
 						</mark>,
@@ -105,7 +105,7 @@ export function useLogSearch(searchText: string, useRegex: boolean) {
 				part.toLowerCase() === searchText.toLowerCase() ? (
 					<mark
 						key={`${i}-${part}`}
-						className={`px-0.5 rounded ${isCurrentMatch ? "bg-yellow-400 dark:bg-yellow-500" : "bg-yellow-200 dark:bg-yellow-700"}`}
+						className={`px-0.5 rounded ${isCurrentMatch ? "bg-feedback-warning-background text-feedback-warning-foreground ring-1 ring-feedback-warning-highlight" : "bg-feedback-warning-background/60 text-feedback-warning-foreground"}`}
 					>
 						{part}
 					</mark>

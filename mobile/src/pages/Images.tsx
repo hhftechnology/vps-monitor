@@ -1,3 +1,7 @@
+import { IconButton } from "@/components/IconButton";
+import { AlertDialog } from "@/design-system/components/AlertDialog";
+import { Checkbox } from "@/design-system/components/Checkbox";
+import { ResourceListStatus } from "@/components/ResourceListStatus";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -85,6 +89,10 @@ function getImageDisplayName(image: DockerImage) {
     return image.repo_tags[0];
   }
   return image.id.replace("sha256:", "").slice(0, 12);
+}
+
+function historyUrl(kind: "scan" | "sbom", image: DockerImage) {
+  return `/${kind}-history?${new URLSearchParams({ image: getImageDisplayName(image), host: image.host })}`;
 }
 
 function ScannerSelectField({ value, onChange }: { value: ScannerType; onChange: (value: ScannerType) => void }) {
@@ -191,89 +199,92 @@ function ScanImageDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <Dialog.Popup className="max-w-lg max-h-[85vh] overflow-auto">
-        <div>
-          <Dialog.Title>Vulnerability Scan</Dialog.Title><Dialog.Close />
+      <Dialog.Popup width={512}>
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <Dialog.Title>Vulnerability Scan</Dialog.Title>
+          <Dialog.Close />
         </div>
-        {rescanBlocked ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-xl bg-surface-background-subtle p-4">
-              <ShieldCheck className="h-5 w-5 text-feedback-success-foreground shrink-0" />
-              <div>
-                <p className="font-medium text-sm">Already scanned</p>
-                <p className="text-xs text-content-subtle">
-                  This image hasn't changed since the last scan. Pull a new version to rescan.
-                </p>
+        <Dialog.Body className="break-words">
+          {rescanBlocked ? (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 rounded-xl bg-surface-background-subtle p-4">
+                <ShieldCheck className="h-5 w-5 text-feedback-success-foreground shrink-0" />
+                <div>
+                  <p className="font-medium text-sm">Already scanned</p>
+                  <p className="text-xs text-content-subtle">
+                    This image hasn't changed since the last scan. Pull a new version to rescan.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                <Button className="gap-1.5" onClick={() => { handleClose(false); if (image) navigate(historyUrl("scan", image)); }}>
+                  <History className="h-3.5 w-3.5" />
+                  View History
+                </Button>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
-              <Button className="gap-1.5" onClick={() => { handleClose(false); navigate("/scan-history"); }}>
-                <History className="h-3.5 w-3.5" />
-                View History
-              </Button>
+          ) : image && !started ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-surface-background-subtle/70 p-3">
+                <p className="text-sm font-semibold break-all">{getImageDisplayName(image)}</p>
+                <p className="mt-1 text-xs text-content-subtle">{image.host}</p>
+              </div>
+              <ScannerSelectField value={scanner} onChange={setScanner} />
             </div>
-          </div>
-        ) : image && !started ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-              <p className="text-sm font-semibold break-all">{getImageDisplayName(image)}</p>
-              <p className="mt-1 text-xs text-content-subtle">{image.host}</p>
-            </div>
-            <ScannerSelectField value={scanner} onChange={setScanner} />
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleStart} disabled={startScanMutation.isPending}>
-                {startScanMutation.isPending ? "Starting..." : "Start Scan"}
-              </Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {isScanning && job ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-surface-background-subtle/70 p-4">
-              {(() => {
-                const formatted = formatScanProgress(job);
-                return (
-                  <>
-                    <p className="font-medium">{formatted.label}</p>
-                    {formatted.detail ? (
-                      <p className="mt-1 text-xs text-content-subtle">{formatted.detail}</p>
-                    ) : null}
-                  </>
-                );
-              })()}
+          {isScanning && job ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-surface-background-subtle/70 p-4">
+                {(() => {
+                  const formatted = formatScanProgress(job);
+                  return (
+                    <>
+                      <p className="font-medium">{formatted.label}</p>
+                      {formatted.detail ? (
+                        <p className="mt-1 text-xs text-content-subtle">{formatted.detail}</p>
+                      ) : null}
+                    </>
+                  );
+                })()}
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={handleCancel}>Cancel Scan</Button>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={handleCancel}>Cancel Scan</Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {isFailed && job ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-3 text-sm text-feedback-danger-foreground">
-              <p className="font-medium">Scan failed</p>
-              <p className="mt-1 text-xs">{job.error || "An unknown error occurred"}</p>
+          {isFailed && job ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-3 text-sm text-feedback-danger-foreground">
+                <p className="font-medium">Scan failed</p>
+                <p className="mt-1 text-xs">{job.error || "An unknown error occurred"}</p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                <Button onClick={() => { setStarted(false); setJobId(null); }}>Retry</Button>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
-              <Button onClick={() => { setStarted(false); setJobId(null); }}>Retry</Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {isComplete && job?.result ? (
-          <div className="space-y-4">
-            <ScanResultPanel result={job.result} />
-            <div className="flex justify-end">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+          {isComplete && job?.result ? (
+            <div className="space-y-4">
+              <ScanResultPanel result={job.result} />
+              <div className="flex justify-end">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+              </div>
             </div>
+          ) : null}
+        </Dialog.Body>
+        {image && !started && !rescanBlocked && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <Button appearance="secondary" onClick={() => handleClose(false)}>Cancel</Button>
+            <Button onClick={handleStart} disabled={startScanMutation.isPending}>
+              {startScanMutation.isPending ? "Starting..." : "Start Scan"}
+            </Button>
           </div>
-        ) : null}
+        )}
       </Dialog.Popup>
     </Dialog>
   );
@@ -373,101 +384,103 @@ function BulkScanDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <Dialog.Popup className="max-w-lg max-h-[85vh] overflow-auto">
-        <div>
-          <Dialog.Title>Bulk Vulnerability Scan</Dialog.Title><Dialog.Close />
+      <Dialog.Popup width={512}>
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <Dialog.Title>Bulk Vulnerability Scan</Dialog.Title>
+          <Dialog.Close />
         </div>
-
-        {!started ? (
-          <div className="space-y-4">
-            <ScannerSelectField value={scanner} onChange={setScanner} />
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Cancel</Button>
-              <Button onClick={handleStart} disabled={startBulkScanMutation.isPending}>
-                {startBulkScanMutation.isPending ? "Starting..." : "Scan All Images"}
-              </Button>
+        <Dialog.Body className="break-words">
+          {!started ? (
+            <div className="space-y-4">
+              <ScannerSelectField value={scanner} onChange={setScanner} />
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Cancel</Button>
+                <Button onClick={handleStart} disabled={startBulkScanMutation.isPending}>
+                  {startBulkScanMutation.isPending ? "Starting..." : "Scan All Images"}
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {bulkJob && (
-              <div className="rounded-xl bg-surface-background-subtle/70 p-4">
-                <div className="flex items-center justify-between text-sm">
-                  <span>Progress</span>
-                  <span>{bulkJob.completed + bulkJob.failed}/{bulkJob.total_images}</span>
-                </div>
-                <ProgressBar aria-label="Progress" valueLabel={false} className="mt-3 h-2" value={progress} />
-              </div>
-            )}
-
-            {bulkJob?.status === "complete" && (
-              <div className="rounded-xl border border-surface-border/60 p-4">
-                <p className="font-medium">Bulk scan complete</p>
-                <p className="mt-1 text-xs text-content-subtle">
-                  {bulkJob.total_images} images processed, {aggregate.total} vulnerabilities found.
-                </p>
-                {bulkJob.jobs.filter((j) => j.error?.includes("image_unchanged")).length > 0 && (
-                  <div className="flex items-center gap-2 mt-3 rounded-md bg-surface-background-subtle p-2 text-xs text-content-subtle">
-                    <SkipForward className="h-4 w-4 shrink-0" />
-                    {bulkJob.jobs.filter((j) => j.error?.includes("image_unchanged")).length} images skipped (unchanged since last scan)
+          ) : (
+            <div className="space-y-4">
+              {bulkJob && (
+                <div className="rounded-xl bg-surface-background-subtle/70 p-4">
+                  <div className="flex items-center justify-between text-sm">
+                    <span>Progress</span>
+                    <span>{bulkJob.completed + bulkJob.failed}/{bulkJob.total_images}</span>
                   </div>
-                )}
-              </div>
-            )}
+                  <ProgressBar aria-label="Progress" valueLabel={false} className="mt-3 h-2" value={progress} />
+                </div>
+              )}
 
-            {bulkJob && bulkJob.jobs.length > 0 && (
-              <div className="space-y-2 max-h-72 overflow-y-auto">
-                {bulkJob.jobs.map((job) => (
-                  <div key={job.id} className="rounded-xl border border-surface-border/60 p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium break-all">{job.image_ref}</p>
-                        <p className="mt-1 text-xs text-content-subtle">{job.host}</p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {job.status === "complete" && job.result ? (
-                          <>
-                            <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-[10px] font-medium">
-                              {job.result.summary.total} vulns
-                            </span>
-                            <Button appearance="ghost" size="default" onClick={() => setSelectedResult(job.result ?? null)}>
-                              View
-                            </Button>
-                          </>
-                        ) : job.status === "failed" && job.error?.includes("image_unchanged") ? (
-                          <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-[10px] font-medium text-content-subtle">Skipped</span>
-                        ) : job.status === "failed" ? (
-                          <span className="rounded-full bg-feedback-danger-foreground/15 px-2 py-1 text-[10px] font-medium text-feedback-danger-foreground">Failed</span>
-                        ) : job.status === "cancelled" ? (
-                          <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-[10px] font-medium text-content-subtle">Cancelled</span>
-                        ) : (
-                          <Loader2 className="h-4 w-4 animate-spin text-action-primary-background" />
-                        )}
+              {bulkJob?.status === "complete" && (
+                <div className="rounded-xl border border-surface-border/60 p-4">
+                  <p className="font-medium">Bulk scan complete</p>
+                  <p className="mt-1 text-xs text-content-subtle">
+                    {bulkJob.total_images} images processed, {aggregate.total} vulnerabilities found.
+                  </p>
+                  {bulkJob.jobs.filter((j) => j.error?.includes("image_unchanged")).length > 0 && (
+                    <div className="flex items-center gap-2 mt-3 rounded-md bg-surface-background-subtle p-2 text-xs text-content-subtle">
+                      <SkipForward className="h-4 w-4 shrink-0" />
+                      {bulkJob.jobs.filter((j) => j.error?.includes("image_unchanged")).length} images skipped (unchanged since last scan)
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {bulkJob && bulkJob.jobs.length > 0 && (
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {bulkJob.jobs.map((job) => (
+                    <div key={job.id} className="rounded-xl border border-surface-border/60 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium break-all">{job.image_ref}</p>
+                          <p className="mt-1 text-xs text-content-subtle">{job.host}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {job.status === "complete" && job.result ? (
+                            <>
+                              <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-xs font-medium">
+                                {job.result.summary.total} vulns
+                              </span>
+                              <Button appearance="ghost" size="default" onClick={() => setSelectedResult(job.result ?? null)}>
+                                View
+                              </Button>
+                            </>
+                          ) : job.status === "failed" && job.error?.includes("image_unchanged") ? (
+                            <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-xs font-medium text-content-subtle">Skipped</span>
+                          ) : job.status === "failed" ? (
+                            <span className="rounded-full bg-feedback-danger-foreground/15 px-2 py-1 text-xs font-medium text-feedback-danger-foreground">Failed</span>
+                          ) : job.status === "cancelled" ? (
+                            <span className="rounded-full bg-surface-background-subtle px-2 py-1 text-xs font-medium text-content-subtle">Cancelled</span>
+                          ) : (
+                            <Loader2 className="h-4 w-4 animate-spin text-action-primary-background" />
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {selectedResult && (
-              <div className="rounded-xl border border-surface-border/60 p-4">
-                <ScanResultPanel result={selectedResult} />
-              </div>
-            )}
-
-            <div className="flex justify-end gap-2">
-              {isScanning && bulkJob && (
-                <Button appearance="secondary" onClick={() => cancelScanMutation.mutate(bulkJob.id)}>
-                  Cancel
-                </Button>
+                  ))}
+                </div>
               )}
-              {(bulkJob?.status === "complete" || bulkJob?.status === "failed" || bulkJob?.status === "cancelled") && (
-                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+
+              {selectedResult && (
+                <div className="rounded-xl border border-surface-border/60 p-4">
+                  <ScanResultPanel result={selectedResult} />
+                </div>
               )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                {isScanning && bulkJob && (
+                  <Button appearance="secondary" onClick={() => cancelScanMutation.mutate(bulkJob.id)}>
+                    Cancel
+                  </Button>
+                )}
+                {(bulkJob?.status === "complete" || bulkJob?.status === "failed" || bulkJob?.status === "cancelled") && (
+                  <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </Dialog.Body>
       </Dialog.Popup>
     </Dialog>
   );
@@ -543,93 +556,97 @@ function SbomDialog({ image, open, onOpenChange }: { image: DockerImage | null; 
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <Dialog.Popup className="max-w-lg">
-        <div>
-          <Dialog.Title>Generate SBOM</Dialog.Title><Dialog.Close />
+      <Dialog.Popup width={512}>
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <Dialog.Title>Generate SBOM</Dialog.Title>
+          <Dialog.Close />
         </div>
-
-        {regenBlocked ? (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3 rounded-xl bg-surface-background-subtle p-4">
-              <FileCheck2 className="h-5 w-5 text-feedback-success-foreground shrink-0" />
-              <div>
-                <p className="font-medium text-sm">Already generated</p>
-                <p className="text-xs text-content-subtle">
-                  This image hasn't changed since the last SBOM was generated.
-                </p>
+        <Dialog.Body className="break-words">
+          {regenBlocked ? (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 rounded-xl bg-surface-background-subtle p-4">
+                <FileCheck2 className="h-5 w-5 text-feedback-success-foreground shrink-0" />
+                <div>
+                  <p className="font-medium text-sm">Already generated</p>
+                  <p className="text-xs text-content-subtle">
+                    This image hasn't changed since the last SBOM was generated.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                <Button className="gap-1.5" onClick={() => { handleClose(false); if (image) navigate(historyUrl("sbom", image)); }}>
+                  <History className="h-3.5 w-3.5" />
+                  View History
+                </Button>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
-              <Button className="gap-1.5" onClick={() => { handleClose(false); navigate("/sbom-history"); }}>
-                <History className="h-3.5 w-3.5" />
-                View History
-              </Button>
-            </div>
-          </div>
-        ) : image && !started ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-surface-background-subtle/70 p-3">
-              <p className="text-sm font-semibold break-all">{getImageDisplayName(image)}</p>
-              <p className="mt-1 text-xs text-content-subtle">{image.host}</p>
-            </div>
-            <div className="space-y-2">
-              <label>Format</label>
-              <Select value={format} onValueChange={(value) => setFormat(value as SBOMFormat)} aria-label="Format" size="large">
-                  <Select.Item value="spdx-json">SPDX JSON</Select.Item>
-                  <Select.Item value="cyclonedx-json">CycloneDX JSON</Select.Item>
+          ) : image && !started ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-surface-background-subtle/70 p-3">
+                <p className="text-sm font-semibold break-all">{getImageDisplayName(image)}</p>
+                <p className="mt-1 text-xs text-content-subtle">{image.host}</p>
+              </div>
+              <div className="space-y-2">
+                <label>Format</label>
+                <Select value={format} onValueChange={(value) => setFormat(value as SBOMFormat)} aria-label="Format" size="large">
+                    <Select.Item value="spdx-json">SPDX JSON</Select.Item>
+                    <Select.Item value="cyclonedx-json">CycloneDX JSON</Select.Item>
 
-              </Select>
+                </Select>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Cancel</Button>
-              <Button onClick={handleGenerate} disabled={generateSbomMutation.isPending}>
-                {generateSbomMutation.isPending ? "Starting..." : "Generate"}
-              </Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {job && !["complete", "failed", "cancelled", "expired"].includes(job.status) ? (
-          <div className="rounded-xl bg-surface-background-subtle/70 p-4">
-            {(() => {
-              const formatted = formatScanProgress(job);
-              return (
-                <>
-                  <p className="font-medium">{formatted.label || "Generating SBOM..."}</p>
-                  <p className="mt-1 text-xs text-content-subtle">
-                    {formatted.detail || "This may take a minute for larger images."}
-                  </p>
-                </>
-              );
-            })()}
-          </div>
-        ) : null}
+          {job && !["complete", "failed", "cancelled", "expired"].includes(job.status) ? (
+            <div className="rounded-xl bg-surface-background-subtle/70 p-4">
+              {(() => {
+                const formatted = formatScanProgress(job);
+                return (
+                  <>
+                    <p className="font-medium">{formatted.label || "Generating SBOM..."}</p>
+                    <p className="mt-1 text-xs text-content-subtle">
+                      {formatted.detail || "This may take a minute for larger images."}
+                    </p>
+                  </>
+                );
+              })()}
+            </div>
+          ) : null}
 
-        {job?.status === "complete" ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-feedback-success-foreground/10 px-4 py-3 text-sm text-feedback-success-foreground">
-              SBOM generated successfully.
+          {job?.status === "complete" ? (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-feedback-success-foreground/10 px-4 py-3 text-sm text-feedback-success-foreground">
+                SBOM generated successfully.
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                <Button onClick={handleDownload} disabled={downloading}>
+                  {downloading ? "Downloading..." : "Download SBOM"}
+                </Button>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
-              <Button onClick={handleDownload} disabled={downloading}>
-                {downloading ? "Downloading..." : "Download SBOM"}
-              </Button>
-            </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {(job?.status === "failed" || job?.status === "cancelled") && (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-3 text-sm text-feedback-danger-foreground">
-              <p className="font-medium">SBOM generation failed</p>
-              <p className="mt-1 text-xs">{job.error || "An unknown error occurred"}</p>
+          {(job?.status === "failed" || job?.status === "cancelled") && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-3 text-sm text-feedback-danger-foreground">
+                <p className="font-medium">SBOM generation failed</p>
+                <p className="mt-1 text-xs">{job.error || "An unknown error occurred"}</p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
+                <Button onClick={() => { setStarted(false); setJobId(null); }}>Retry</Button>
+              </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <Button appearance="secondary" onClick={() => handleClose(false)}>Close</Button>
-              <Button onClick={() => { setStarted(false); setJobId(null); }}>Retry</Button>
-            </div>
+          )}
+        </Dialog.Body>
+        {image && !started && !regenBlocked && (
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <Button appearance="secondary" onClick={() => handleClose(false)}>Cancel</Button>
+            <Button onClick={handleGenerate} disabled={generateSbomMutation.isPending}>
+              {generateSbomMutation.isPending ? "Starting..." : "Generate"}
+            </Button>
           </div>
         )}
       </Dialog.Popup>
@@ -644,7 +661,7 @@ interface ImageCardProps {
   isSBOMed: boolean;
   onScan: (image: DockerImage) => void;
   onSbom: (image: DockerImage) => void;
-  onDelete: (imageId: string, host?: string) => void;
+  onDelete: (image: DockerImage) => void;
   onViewHistory: () => void;
   onViewSBOMHistory: () => void;
 }
@@ -654,65 +671,68 @@ function ImageCard({ image, readOnly, isScanned, isSBOMed, onScan, onSbom, onDel
   const { data: latestScan } = useLatestScanResult(imageRef, image.host);
 
   const severityBadge = useMemo(() => {
-    if (!latestScan) return null;
+    if (!latestScan?.summary || latestScan.error) return null;
     const { critical, high, medium, low, total } = latestScan.summary;
     if (total === 0) return { label: "Clean", className: "bg-feedback-success-foreground/15 text-feedback-success-foreground" };
     if (critical > 0) return { label: `${critical} Critical`, className: getSeverityClass("Critical") };
     if (high > 0) return { label: `${high} High`, className: getSeverityClass("High") };
     if (medium > 0) return { label: `${medium} Medium`, className: getSeverityClass("Medium") };
-    return { label: `${low} Low`, className: getSeverityClass("Low") };
+    if (low > 0) return { label: `${low} Low`, className: getSeverityClass("Low") };
+    return { label: `${total} other findings`, className: "bg-surface-background-subtle text-content-primary" };
   }, [latestScan]);
 
   return (
-    <div className="glass-panel rounded-xl p-4 animate-fade-in">
+    <div className="glass-panel rounded-xl p-4">
       <div className="flex items-start gap-3">
         <div className="w-8 h-8 rounded-lg bg-surface-background-subtle flex items-center justify-center shrink-0">
           <HardDrive className="h-4 w-4 text-content-subtle" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-sm truncate">{imageRef}</p>
+          <p className="font-semibold text-sm [overflow-wrap:anywhere]">{imageRef}</p>
           <p className="text-xs text-content-subtle font-mono truncate">{image.id.slice(0, 12)}</p>
           <div className="flex items-center gap-3 mt-1 flex-wrap">
             <span className="text-xs text-content-subtle">{formatSize(image.size)}</span>
-            {image.host && <span className="text-[10px] text-content-subtle">{image.host}</span>}
+            {image.host && <span className="text-xs text-content-subtle">{image.host}</span>}
             {severityBadge && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${severityBadge.className}`}>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${severityBadge.className}`}>
                 {severityBadge.label}
               </span>
             )}
           </div>
-          {!readOnly && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {isScanned ? (
-                <Button appearance="secondary" size="default" className="gap-1.5 border-feedback-success-foreground/30 text-feedback-success-foreground bg-feedback-success-foreground/5 hover:bg-feedback-success-foreground/10 hover:text-feedback-success-foreground" onClick={onViewHistory}>
-                  <ShieldCheck className="h-3.5 w-3.5 text-feedback-success-foreground" />
-                  View Results
-                </Button>
-              ) : (
-                <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => onScan(image)}>
-                  <Shield className="h-3.5 w-3.5" />
-                  Scan
-                </Button>
-              )}
-              {isSBOMed ? (
-                <Button appearance="secondary" size="default" className="gap-1.5 border-feedback-success-foreground/30 text-feedback-success-foreground bg-feedback-success-foreground/5 hover:bg-feedback-success-foreground/10 hover:text-feedback-success-foreground" onClick={onViewSBOMHistory}>
-                  <FileCheck2 className="h-3.5 w-3.5 text-feedback-success-foreground" />
-                  View SBOM
-                </Button>
-              ) : (
-                <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => onSbom(image)}>
-                  <FileText className="h-3.5 w-3.5" />
-                  SBOM
-                </Button>
-              )}
-              <Button appearance="ghost" size="default" className="gap-1.5 text-feedback-danger-foreground" onClick={() => onDelete(image.id, image.host)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </Button>
-            </div>
-          )}
         </div>
       </div>
+      {(!readOnly || isScanned || isSBOMed) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {isScanned ? (
+            <Button appearance="secondary" className="min-h-10 gap-1.5 px-2 border-feedback-success-foreground/30 text-feedback-success-foreground bg-feedback-success-foreground/5 hover:bg-feedback-success-foreground/10 hover:text-feedback-success-foreground" onClick={onViewHistory}>
+              <ShieldCheck className="h-3.5 w-3.5 text-feedback-success-foreground" />
+              View Results
+            </Button>
+          ) : !readOnly && (
+            <Button appearance="secondary" className="min-h-10 gap-1.5 px-2" onClick={() => onScan(image)}>
+              <Shield className="h-3.5 w-3.5" />
+              Scan
+            </Button>
+          )}
+          {isSBOMed ? (
+            <Button appearance="secondary" className="min-h-10 gap-1.5 px-2 border-feedback-success-foreground/30 text-feedback-success-foreground bg-feedback-success-foreground/5 hover:bg-feedback-success-foreground/10 hover:text-feedback-success-foreground" onClick={onViewSBOMHistory}>
+              <FileCheck2 className="h-3.5 w-3.5 text-feedback-success-foreground" />
+              View SBOM
+            </Button>
+          ) : !readOnly && (
+            <Button appearance="secondary" className="min-h-10 gap-1.5 px-2" onClick={() => onSbom(image)}>
+              <FileText className="h-3.5 w-3.5" />
+              SBOM
+            </Button>
+          )}
+          {!readOnly && (
+            <Button appearance="ghost" className="min-h-10 gap-1.5 px-2 text-feedback-danger-foreground" onClick={() => onDelete(image)}>
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -745,9 +765,13 @@ const Images = () => {
 
   const images = data?.images || [];
   const hosts = normalizeHostNames(data?.hosts || []);
-  const readOnly = data?.readOnly ?? false;
+  const readOnly = !data || data.readOnly !== false || !!error;
   const hostErrors = data?.hostErrors;
 
+  const [deleteTarget, setDeleteTarget] = useState<DockerImage | null>(null);
+  const [forceDelete, setForceDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
   const [pullOpen, setPullOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [scanImage, setScanImage] = useState<DockerImage | null>(null);
@@ -759,9 +783,14 @@ const Images = () => {
   const [pullPercent, setPullPercent] = useState(0);
   const [pullError, setPullError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pullController = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pullController.current?.abort(), []);
 
   const handlePull = useCallback(async () => {
-    if (!imageName.trim() || !selectedHost) return;
+    if (readOnly || !imageName.trim() || !selectedHost || pullController.current) return;
+    const controller = new AbortController();
+    pullController.current = controller;
     setPulling(true);
     setPullLogs([]);
     setPullError("");
@@ -771,17 +800,17 @@ const Images = () => {
       const res = await fetch(
         buildApiUrl("/api/v1/images/pull", {
           host: selectedHost,
-          image: imageName,
+          image: imageName.trim(),
         }),
         {
           method: "POST",
           headers: buildAuthHeaders(),
+          signal: controller.signal,
         }
       );
 
       if (!res.ok) {
-        setPullError(await res.text());
-        setPulling(false);
+        setPullError((await res.text()) || `Image pull failed (${res.status})`);
         return;
       }
 
@@ -789,6 +818,7 @@ const Images = () => {
       const decoder = new TextDecoder();
       let buffer = "";
       const layerProgress = new Map<string, { current: number; total: number }>();
+      let complete = false;
       let streamFailed = false;
       let streamFailureMessage = "";
 
@@ -804,6 +834,7 @@ const Images = () => {
           if (!line.trim()) continue;
           try {
             const progressEvent: PullProgress = JSON.parse(line);
+            if (progressEvent.status === "complete") complete = true;
             setPullLogs((previous) => [...previous.slice(-100), progressEvent]);
 
             if (progressEvent.error || progressEvent.status === "error") {
@@ -846,56 +877,57 @@ const Images = () => {
         }
       }
 
-      if (streamFailed) {
+      if (controller.signal.aborted) return;
+      if (streamFailed || !complete) {
+        if (!streamFailed) streamFailureMessage = "The connection closed before the host confirmed the pull.";
         setPullError(streamFailureMessage);
         toast.error("Image pull failed", {
           description: streamFailureMessage,
         });
-        setPulling(false);
         return;
       }
 
       toast.success("Image pulled successfully");
       qc.invalidateQueries({ queryKey: ["images"] });
-      setPulling(false);
       setPullOpen(false);
     } catch (err) {
-      setPullError(err instanceof Error ? err.message : "Pull failed");
+      if (!controller.signal.aborted) setPullError(err instanceof Error ? err.message : "Pull failed");
+    } finally {
+      pullController.current = null;
       setPulling(false);
     }
-  }, [imageName, qc, selectedHost]);
+  }, [imageName, qc, selectedHost, readOnly]);
 
-  const handleDelete = async (imageId: string, host?: string) => {
-    if (!host) {
-      toast.error("Unable to delete image", {
-        description: "The backend requires a host for image removal.",
-      });
-      return;
-    }
-
+  const handleDelete = async () => {
+    if (!deleteTarget?.host || readOnly || deleting) return;
+    setDeleting(true);
     try {
-      await apiClient(`/api/v1/images/${encodeURIComponent(imageId)}?force=true&host=${encodeURIComponent(host)}`, {
+      const params = new URLSearchParams({ force: String(forceDelete), host: deleteTarget.host });
+      await apiClient(`/api/v1/images/${encodeURIComponent(deleteTarget.id)}?${params}`, {
         method: "DELETE",
       });
+      setDeleteTarget(null);
       toast.success("Image deleted successfully");
       qc.invalidateQueries({ queryKey: ["images"] });
     } catch (err) {
       toast.error("Failed to delete image", {
         description: err instanceof Error ? err.message : "Unknown error",
       });
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="pt-4 px-4 max-w-2xl mx-auto">
-      <div className="flex items-center justify-between mb-4 gap-2">
+    <div className="mx-auto max-w-2xl p-4 break-words">
+      <div className="flex flex-wrap items-center justify-between mb-4 gap-2">
         <h1 className="text-xl font-bold">Images</h1>
         <div className="flex items-center gap-2">
-          <Button appearance="ghost" size="large" className="h-8 w-8" onClick={() => refetch()} disabled={isRefetching}>
-            <RefreshCcw className={`h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`} />
-          </Button>
+          <IconButton aria-label="Refresh images" onClick={() => refetch()} disabled={isRefetching}>
+            <RefreshCcw className={`size-4 ${isRefetching ? "animate-spin" : ""}`} />
+          </IconButton>
           {!readOnly && (
-            <Button appearance="secondary" size="default" className="gap-1.5" onClick={() => setBulkOpen(true)}>
+            <Button appearance="secondary" size="default" className="gap-1.5" disabled={!images.length} onClick={() => setBulkOpen(true)}>
               <ShieldCheck className="h-3.5 w-3.5" />
               Scan All
             </Button>
@@ -904,9 +936,12 @@ const Images = () => {
             <Dialog
               open={pullOpen}
               onOpenChange={(open) => {
+                if (!open) pullController.current?.abort();
                 setPullOpen(open);
-                if (open && !selectedHost && hosts[0]) {
-                  setSelectedHost(hosts[0]);
+                if (open) {
+                  setPullError("");
+                  setPullLogs([]);
+                  if (!hosts.includes(selectedHost)) setSelectedHost(hosts[0] ?? "");
                 }
               }}
             >
@@ -914,14 +949,16 @@ const Images = () => {
                   <Plus className="h-3.5 w-3.5" />
                   Pull
                 </Button>} />
-              <Dialog.Popup className="max-w-md">
-                <div>
-                  <Dialog.Title>Pull Image</Dialog.Title><Dialog.Close />
+              <Dialog.Popup width={448}>
+                <div className="flex shrink-0 items-center justify-between gap-2">
+                  <Dialog.Title>Pull Image</Dialog.Title>
+                  <Dialog.Close />
                 </div>
-                <div className="space-y-4">
+                <Dialog.Body className="space-y-4 break-words">
                   <div className="space-y-2">
-                    <label>Image name</label>
+                    <label htmlFor="pull-image-name">Image name</label>
                     <Input
+                      id="pull-image-name"
                       placeholder="nginx:latest"
                       value={imageName}
                       onChange={(e) => setImageName(e.target.value)}
@@ -954,7 +991,7 @@ const Images = () => {
                   {pullLogs.length > 0 && (
                     <div
                       ref={scrollRef}
-                      className="bg-surface-background-subtle rounded-lg p-3 h-40 overflow-y-auto font-mono text-[10px] leading-relaxed"
+                      className="bg-surface-background-subtle rounded-lg p-3 h-40 overflow-y-auto font-mono text-xs leading-relaxed"
                     >
                       {pullLogs.map((log, index) => (
                         <div key={index} className="text-content-subtle">
@@ -967,29 +1004,27 @@ const Images = () => {
                   )}
 
                   {pullError && (
-                    <div className="text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
+                    <div role="alert" className="text-sm text-feedback-danger-foreground bg-feedback-danger-foreground/10 rounded-lg px-3 py-2">
                       {pullError}
                     </div>
                   )}
 
-                  <div className="flex gap-2 justify-end">
-                    <Button appearance="secondary" onClick={() => setPullOpen(false)} disabled={pulling}>
-                      {pulling ? "Close after pull" : "Cancel"}
-                    </Button>
-                    <Button onClick={handlePull} disabled={pulling || !imageName.trim() || !selectedHost}>
-                      {pulling ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Pulling...
-                        </>
-                      ) : (
-                        <>
-                          <Download className="h-3.5 w-3.5" />
-                          Pull Image
-                        </>
-                      )}
-                    </Button>
-                  </div>
+                </Dialog.Body>
+                <div className="flex shrink-0 flex-wrap gap-2 justify-end">
+                  <Dialog.Close render={<Button appearance="secondary">Cancel</Button>} />
+                  <Button onClick={handlePull} disabled={pulling || !imageName.trim() || !selectedHost}>
+                    {pulling ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Pulling...
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-3.5 w-3.5" />
+                        Pull Image
+                      </>
+                    )}
+                  </Button>
                 </div>
               </Dialog.Popup>
             </Dialog>
@@ -997,20 +1032,7 @@ const Images = () => {
         </div>
       </div>
 
-      {isLoading && (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-action-primary-background" />
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl bg-feedback-danger-foreground/10 px-4 py-4 text-sm text-feedback-danger-foreground mb-4">
-          <p className="font-medium">Failed to load images</p>
-          <p className="text-xs mt-1">
-            {error instanceof Error ? error.message : "Unknown error"}
-          </p>
-        </div>
-      )}
+      <ResourceListStatus resource="images" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={!!data} />
 
       {hostErrors && hostErrors.length > 0 && (
         <div className="mb-4 rounded-xl bg-feedback-warning-foreground/10 px-3 py-2 text-xs text-feedback-warning-foreground">
@@ -1018,18 +1040,21 @@ const Images = () => {
           {hostErrors.map((hostError) => (
             <p key={hostError.host}>{hostError.host}: {hostError.message || hostError.error || "Unknown error"}</p>
           ))}
+          <Button className="mt-2" appearance="secondary" disabled={isRefetching} onClick={() => refetch()}>Retry hosts</Button>
         </div>
       )}
 
-      {readOnly && (
+      {data?.readOnly && (
         <div className="mb-4 rounded-xl bg-feedback-warning-foreground/10 px-3 py-2 text-xs text-feedback-warning-foreground">
           Server is in read-only mode. Pull, scan, SBOM, and delete actions are disabled.
         </div>
       )}
 
       <div className="space-y-3">
-        {images.length === 0 && !isLoading && (
-          <p className="text-center text-content-subtle text-sm py-10">No images found</p>
+        {images.length === 0 && !isLoading && !error && !hostErrors?.length && (
+          <p className="text-center text-content-subtle text-sm py-10">
+            No images found.{!readOnly && " Pull an image to get started."}
+          </p>
         )}
         {images.map((image) => (
           <ImageCard
@@ -1040,13 +1065,40 @@ const Images = () => {
             isSBOMed={sbomedSet.has(`${getImageDisplayName(image)}::${image.host}`)}
             onScan={setScanImage}
             onSbom={setSbomImage}
-            onDelete={handleDelete}
-            onViewHistory={() => navigate("/scan-history")}
-            onViewSBOMHistory={() => navigate("/sbom-history")}
+            onDelete={(target) => {
+              setForceDelete(false);
+              setDeleteTarget(target);
+            }}
+            onViewHistory={() => navigate(historyUrl("scan", image))}
+            onViewSBOMHistory={() => navigate(historyUrl("sbom", image))}
           />
         ))}
       </div>
 
+      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }}>
+        <AlertDialog.Popup width={384} initialFocus={cancelDeleteRef}>
+          <AlertDialog.Title>Delete image?</AlertDialog.Title>
+          <AlertDialog.Body className="space-y-3 break-all">
+            <AlertDialog.Description>
+              {deleteTarget && <>Remove {getImageDisplayName(deleteTarget)} ({deleteTarget.id}) from {deleteTarget.host || "an unknown host"}?</>}
+            </AlertDialog.Description>
+            {!deleteTarget?.host && <p role="alert">Cannot delete an image without a host.</p>}
+            <Checkbox
+              label="Force deletion"
+              description="Also remove other tags pointing to this image. Stopped containers may still need it."
+              checked={forceDelete}
+              onCheckedChange={setForceDelete}
+              disabled={deleting || readOnly}
+            />
+          </AlertDialog.Body>
+          <div className="flex shrink-0 justify-end gap-2 max-sm:flex-col-reverse">
+            <Button ref={cancelDeleteRef} appearance="secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</Button>
+            <Button appearance="destructive" onClick={handleDelete} disabled={readOnly || !deleteTarget?.host || deleting}>
+              {deleting ? "Deleting…" : forceDelete ? "Force delete" : "Delete image"}
+            </Button>
+          </div>
+        </AlertDialog.Popup>
+      </AlertDialog>
       <ScanImageDialog image={scanImage} open={!!scanImage} onOpenChange={(open) => !open && setScanImage(null)} />
       <BulkScanDialog open={bulkOpen} onOpenChange={setBulkOpen} />
       <SbomDialog image={sbomImage} open={!!sbomImage} onOpenChange={(open) => !open && setSbomImage(null)} />

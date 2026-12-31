@@ -28,9 +28,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -113,11 +114,7 @@ export function ImagesTable() {
 
   const allImages = useMemo(() => data?.images ?? [], [data?.images]);
 
-  const hosts = useMemo(() => {
-    if (!data?.images) return [];
-    const uniqueHosts = new Set(data.images.map((img) => img.host));
-    return Array.from(uniqueHosts);
-  }, [data?.images]);
+  const hosts = data?.hosts ?? [];
 
   const filteredImages = useMemo(() => {
     if (!searchText) return allImages;
@@ -155,11 +152,11 @@ export function ImagesTable() {
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <Spinner className="mr-2 size-4" />
-          Loading images...
-        </CardContent>
+      <Card aria-busy="true" aria-label="Loading images" className="gap-4">
+        <span role="status" className="sr-only">Loading images…</span>
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-10 w-full max-w-sm" />
+        {[0, 1, 2].map((key) => <Skeleton key={key} className="h-12 w-full" />)}
       </Card>
     );
   }
@@ -167,8 +164,9 @@ export function ImagesTable() {
   if (error) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-destructive">
-          Failed to load images: {error.message}
+        <CardContent role="alert" className="space-y-3 px-0 py-8 text-center [overflow-wrap:anywhere]">
+          <p className="text-destructive">Failed to load images: {error.message}</p>
+          <Button variant="outline" disabled={isRefetching} onClick={() => refetch()}>Retry</Button>
         </CardContent>
       </Card>
     );
@@ -177,15 +175,16 @@ export function ImagesTable() {
   return (
     <>
       <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle>Docker Images</CardTitle>
-            <div className="flex items-center gap-2">
+        <CardHeader className="min-w-0 grid-cols-1 px-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-semibold tracking-tight">Docker Images</h1>
+            <div className="flex flex-wrap items-center gap-2">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="icon"
+                    aria-label="Refresh images"
                     onClick={() => refetch()}
                     disabled={isRefetching}
                   >
@@ -198,21 +197,22 @@ export function ImagesTable() {
               </Tooltip>
               {!data?.readOnly && (
                 <>
-                  <Button variant="outline" size="sm" onClick={() => setBulkScanOpen(true)}>
-                    <ShieldCheckIcon className="mr-2 size-4" />
+                  <Button variant="outline" className="min-h-10" disabled={!allImages.length} onClick={() => setBulkScanOpen(true)}>
+                    <ShieldCheckIcon className="size-4" />
                     Scan All
                   </Button>
-                  <Button variant="default" size="sm" onClick={openPullDialog}>
-                    <DownloadIcon className="mr-2 size-4" />
+                  <Button variant="default" className="min-h-10" onClick={openPullDialog}>
+                    <DownloadIcon className="size-4" />
                     Pull Image
                   </Button>
                 </>
               )}
             </div>
           </div>
-          <div className="relative mt-4">
-            <SearchIcon className="absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <div className="relative mt-2 min-w-0">
+            <SearchIcon className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
+              aria-label="Search images"
               placeholder="Search images..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -220,13 +220,20 @@ export function ImagesTable() {
             />
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="min-w-0 px-0">
           {data?.hostErrors?.map(({host, message}) => (
-            <p role="status" className="mb-3 text-feedback-warning-foreground" key={host}>{host}: {message}</p>
+            <p role="status" className="mb-3 text-feedback-warning-foreground [overflow-wrap:anywhere]" key={host}>{host}: {message}</p>
           ))}
           {filteredImages.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
-              {searchText ? "No images match your search" : "No images found"}
+              {searchText ? (
+                <>
+                  <p>No images match your search.</p>
+                  <Button variant="ghost" onClick={() => setSearchText("")}>Clear search</Button>
+                </>
+              ) : data?.hostErrors.length ? "No images reported by reachable hosts." :
+                data?.readOnly ? "No images found." : hosts.length ?
+                  "No images yet. Pull an image to get started." : "Configure a Docker host in Settings."}
             </div>
           ) : (
             <Table>
@@ -270,9 +277,9 @@ export function ImagesTable() {
                           {scannedSet.has(`${getImageDisplayName(image)}::${image.host}`) ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon-sm" asChild>
-                                  <Link to="/scan-history">
-                                    <ShieldCheckIcon className="size-4 text-green-500" />
+                                <Button variant="ghost" size="icon" asChild>
+                                  <Link to="/scan-history" aria-label={`View scan results for ${getImageDisplayName(image)}`}>
+                                    <ShieldCheckIcon className="size-4 text-feedback-success-foreground" />
                                   </Link>
                                 </Button>
                               </TooltipTrigger>
@@ -283,7 +290,8 @@ export function ImagesTable() {
                               <TooltipTrigger asChild>
                                 <Button
                                   variant="ghost"
-                                  size="icon-sm"
+                                  size="icon"
+                                  aria-label={`Scan ${getImageDisplayName(image)} on ${image.host}`}
                                   onClick={() => setScanImage(image)}
                                 >
                                   <ShieldAlertIcon className="size-4" />
@@ -295,9 +303,9 @@ export function ImagesTable() {
                           {sbomedSet.has(`${getImageDisplayName(image)}::${image.host}`) ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <Button variant="ghost" size="icon-sm" asChild>
-                                  <Link to="/sbom-history">
-                                    <FileCheck2Icon className="size-4 text-green-500" />
+                                <Button variant="ghost" size="icon" asChild>
+                                  <Link to="/sbom-history" aria-label={`View SBOM for ${getImageDisplayName(image)}`}>
+                                    <FileCheck2Icon className="size-4 text-feedback-success-foreground" />
                                   </Link>
                                 </Button>
                               </TooltipTrigger>
@@ -308,7 +316,8 @@ export function ImagesTable() {
                               <TooltipTrigger asChild>
                                 <Button
                                   variant="ghost"
-                                  size="icon-sm"
+                                  size="icon"
+                                  aria-label={`Generate SBOM for ${getImageDisplayName(image)} on ${image.host}`}
                                   onClick={() => setSbomImage(image)}
                                 >
                                   <FileTextIcon className="size-4" />
@@ -321,7 +330,8 @@ export function ImagesTable() {
                             <TooltipTrigger asChild>
                               <Button
                                 variant="ghost"
-                                size="icon-sm"
+                                size="icon"
+                                aria-label={`Remove ${getImageDisplayName(image)} from ${image.host}`}
                                 onClick={() =>
                                   setImageToDelete({
                                     image,
@@ -389,7 +399,7 @@ export function ImagesTable() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove Image</AlertDialogTitle>
-            <AlertDialogDescription>
+            <AlertDialogDescription className="[overflow-wrap:anywhere]">
               Are you sure you want to remove{" "}
               <span className="font-medium">
                 {imageToDelete && getImageDisplayName(imageToDelete.image)}
@@ -401,12 +411,13 @@ export function ImagesTable() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
+              disabled={removeImageMutation.isPending}
               onClick={handleDelete}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {removeImageMutation.isPending ? (
                 <>
-                  <Spinner className="mr-2 size-4" />
+                  <Spinner className="size-4" />
                   Removing...
                 </>
               ) : (

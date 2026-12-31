@@ -1,0 +1,37 @@
+{
+  "repository": "https://github.com/nathan-sanders/yet-another-design-system",
+  "revision": "f921bb14cc083980e1c6474af7c770809915e3ac",
+  "license": "MIT",
+  "verified": "2026-12-31",
+  "directory": "src/design-system",
+  "files": "SHA256SUMS",
+  "checksumsSha256": "36b2355ca35001f22c971ea376d105950f77385edcf3050b6c33eba572a638eb",
+  "dependencies": {
+    "frontend": {
+      "@base-ui/react": "1.10.0",
+      "@fontsource/inter": "5.3.2",
+      "@fontsource-variable/geist-mono": "5.3.1",
+      "clsx": "2.1.1",
+      "lucide-react": "1.96.0",
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "tailwind-merge": "3.7.3",
+      "tailwind-variants": "3.3.1",
+      "tailwindcss": "4.3.5",
+      "@tailwindcss/vite": "4.3.5"
+    },
+    "mobile": {
+      "@base-ui/react": "1.7.0",
+      "@fontsource/inter": "5.3.0",
+      "@fontsource-variable/geist-mono": "5.3.0",
+      "clsx": "2.1.1",
+      "lucide-react": "1.40.0",
+      "react": "19.2.8",
+      "react-dom": "19.2.8",
+      "tailwind-merge": "3.6.0",
+      "tailwind-variants": "3.3.1",
+      "tailwindcss": "4.3.3",
+      "@tailwindcss/vite": "4.3.3"
+    }
+  }
+}

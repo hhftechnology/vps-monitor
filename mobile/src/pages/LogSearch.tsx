@@ -1,3 +1,4 @@
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
@@ -108,7 +109,7 @@ export default function LogSearch() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <h1 className="text-xl font-bold">Stored logs</h1>
-      {status.isLoading && <p role="status">Checking storage…</p>}
+      {status.isLoading && <div role="status" aria-busy="true"><span className="sr-only">Checking storage…</span><Skeleton className="h-24 w-full" /></div>}
       {status.data?.enabled === false && <p>Log storage is disabled on this server.</p>}
       {status.data?.enabled && <>
         <Card>
@@ -138,12 +139,19 @@ export default function LogSearch() {
           </form>
         </Card>
         {pins.length > 0 && <Card><h2 className="font-semibold">Pinned in this view</h2><ol>{pins.map(renderLine)}</ol></Card>}
-        {logs.isFetching && <p role="status">Searching…</p>}
+        {logs.isFetching && <p role="status" aria-busy="true">Searching…</p>}
         {!lines.length && logs.isSuccess && <p>{logs.hasNextPage ? "No matches in this segment." : "No matching logs."}</p>}
         <ol>{lines.map(renderLine)}</ol>
         {logs.hasNextPage && <Button appearance="secondary" disabled={logs.isFetching} onClick={() => void logs.fetchNextPage()}>Search older logs</Button>}
       </>}
-      {error && <p role="alert" className="text-content-danger">{error.message}</p>}
+      {error && <div role="alert" className="space-y-3">
+        <p className="break-words text-content-danger">{error.message}</p>
+        <Button appearance="secondary" onClick={() => {
+          if (status.error) void status.refetch();
+          else if (sources.error) void sources.refetch();
+          else void logs.refetch();
+        }}>Retry</Button>
+      </div>}
     </div>
   );
 }

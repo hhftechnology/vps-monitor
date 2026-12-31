@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RefreshCcwIcon } from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import {
 	Table,
 	TableBody,
@@ -86,13 +86,15 @@ export function ResourcePage<T>({
 			/>
 
 			{isLoading ? (
-				<div className="flex items-center justify-center py-20">
-					<Spinner className="size-6" />
+				<div role="status" aria-busy="true" className="space-y-2">
+					<span className="sr-only">Loading {title.toLowerCase()}…</span>
+					{[0, 1, 2].map((row) => <Skeleton key={row} className="h-12 w-full" />)}
 				</div>
 			) : error && items.length === 0 ? (
-				<p className="text-sm text-destructive">
-					Failed to load {title.toLowerCase()}: {error.message}
-				</p>
+				<div role="alert" className="space-y-3">
+					<p className="text-sm text-destructive">Failed to load {title.toLowerCase()}. {error.message}</p>
+					<Button variant="outline" onClick={onRefresh}>Retry</Button>
+				</div>
 			) : (
 				<div className="rounded-md border">
 					<Table>
@@ -110,7 +112,11 @@ export function ResourcePage<T>({
 										colSpan={columns.length}
 										className="py-8 text-center text-muted-foreground"
 									>
-										No {title.toLowerCase()} found.
+										{filter.trim() ? (
+										    <Button variant="ghost" onClick={() => setFilter("")}>No matches. Clear filter</Button>
+										) : hostErrors.length ? (
+										    <Button variant="outline" onClick={onRefresh}>Retry hosts</Button>
+										) : `No ${title.toLowerCase()} found.`}
 									</TableCell>
 								</TableRow>
 							) : (

@@ -123,14 +123,14 @@ export function ContainerDetailsSheet({
 				label: "CPU",
 				value: formatPercent(stats.cpu_percent),
 				icon: CpuIcon,
-				color: stats.cpu_percent > 80 ? "text-red-500" : "text-primary",
+				color: stats.cpu_percent > 80 ? "text-feedback-danger-foreground" : "text-primary",
 			},
 			{
 				label: "Memory",
 				value: `${formatBytes(stats.memory_usage)} / ${formatBytes(stats.memory_limit)}`,
 				subValue: formatPercent(stats.memory_percent),
 				icon: MemoryStickIcon,
-				color: stats.memory_percent > 80 ? "text-red-500" : "text-primary",
+				color: stats.memory_percent > 80 ? "text-feedback-danger-foreground" : "text-primary",
 			},
 			{
 				label: "Network I/O",
@@ -355,7 +355,7 @@ export function ContainerDetailsSheet({
 															</p>
 														)}
 														{card.subLabel && (
-															<p className="text-[10px] text-muted-foreground">
+															<p className="text-sm text-muted-foreground">
 																{card.subLabel}
 															</p>
 														)}

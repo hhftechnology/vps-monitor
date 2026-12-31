@@ -2,8 +2,8 @@ import { TREND_WIDTH_CLASS } from "./sparkline";
 
 const METER_TONE = {
 	normal: { fill: "bg-foreground/50", track: "bg-foreground/10" },
-	warn: { fill: "bg-amber-500", track: "bg-amber-500/15" },
-	fail: { fill: "bg-rose-500", track: "bg-rose-500/15" },
+	warn: { fill: "bg-feedback-warning-highlight", track: "bg-feedback-warning-highlight/15" },
+	fail: { fill: "bg-feedback-danger-highlight", track: "bg-feedback-danger-highlight/15" },
 } as const;
 
 export function meterGeometry(used: number, limit: number) {

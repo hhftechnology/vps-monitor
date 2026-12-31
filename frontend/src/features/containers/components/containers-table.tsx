@@ -19,6 +19,7 @@ import {
 	RotateCwIcon,
 	SquareIcon,
 } from "@/components/ui/icons";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import type { ComposeAction } from "../api/compose-actions";
 import type { StatsHistoryMap } from "../hooks/use-stats-history";
@@ -171,9 +172,19 @@ export function ContainersTable({
 	const renderBodyRows = () => {
 		if (isLoading) {
 			return renderMessageRow(
-				<div className="flex items-center justify-center gap-2 text-base text-muted-foreground sm:text-sm">
-					<Spinner />
-					Loading containers…
+				<div className="divide-y divide-surface-border">
+					<span className="sr-only">Loading containers…</span>
+					{[1, 2, 3].map((row) => (
+						<div key={row} className="flex items-center gap-6 py-3">
+							<div className="flex-1 space-y-2">
+								<Skeleton className="h-3 w-1/2" />
+								<Skeleton className="h-3 w-3/4" />
+							</div>
+							<Skeleton className="h-5 w-16" />
+							<Skeleton className="h-4 w-20 max-sm:hidden" />
+							<Skeleton className="size-8" />
+						</div>
+					))}
 				</div>,
 			);
 		}
@@ -181,7 +192,7 @@ export function ContainersTable({
 		if (isError) {
 			return renderMessageRow(
 				<div className="flex flex-col items-center gap-3 text-center">
-					<p className="text-base text-muted-foreground sm:text-sm">
+					<p role="alert" className="max-w-full break-words text-base text-content-danger sm:text-sm">
 						{(error instanceof Error && error.message) ||
 							"Unable to load containers."}
 					</p>

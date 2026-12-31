@@ -84,10 +84,10 @@ function HealthBand({ inspect }: { inspect: ContainerInspect }) {
 						<Badge
 							className={`border-transparent ${
 								health.Status === "healthy"
-									? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+									? "bg-feedback-success-background/50 text-feedback-success-foreground"
 									: health.Status === "starting"
-										? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-										: "bg-rose-500/10 text-rose-700 dark:text-rose-400"
+										? "bg-feedback-warning-background/50 text-feedback-warning-foreground"
+										: "bg-feedback-danger-background/50 text-feedback-danger-foreground"
 							}`}
 						>
 							{health.Status}
@@ -118,8 +118,8 @@ function HealthBand({ inspect }: { inspect: ContainerInspect }) {
 								<span
 									className={`w-12 shrink-0 ${
 										probe.ExitCode === 0
-											? "text-emerald-600 dark:text-emerald-400"
-											: "text-rose-600 dark:text-rose-400"
+											? "text-feedback-success-foreground"
+											: "text-feedback-danger-foreground"
 									}`}
 								>
 									exit {probe.ExitCode}
@@ -325,7 +325,7 @@ export function ContainerOverviewPanel({
 								<span
 									className={
 										inspect.RestartCount > 0
-											? "font-medium text-amber-700 tabular-nums dark:text-amber-400"
+											? "font-medium text-feedback-warning-foreground tabular-nums"
 											: "tabular-nums"
 									}
 								>
@@ -338,7 +338,7 @@ export function ContainerOverviewPanel({
 										className={
 											State.ExitCode === 0
 												? "tabular-nums"
-												: "font-medium text-rose-700 tabular-nums dark:text-rose-400"
+												: "font-medium text-feedback-danger-foreground tabular-nums"
 										}
 									>
 										{State.ExitCode}

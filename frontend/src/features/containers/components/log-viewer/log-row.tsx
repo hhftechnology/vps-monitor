@@ -13,14 +13,14 @@ import { isJsonString } from "@/lib/json-format";
 
 // Deterministic per-container colour for aggregate views.
 const CONTAINER_NAME_COLORS = [
-	"text-sky-600 dark:text-sky-400",
-	"text-violet-600 dark:text-violet-400",
-	"text-emerald-600 dark:text-emerald-400",
-	"text-orange-600 dark:text-orange-400",
-	"text-pink-600 dark:text-pink-400",
-	"text-cyan-600 dark:text-cyan-400",
-	"text-lime-600 dark:text-lime-400",
-	"text-fuchsia-600 dark:text-fuchsia-400",
+	"text-decorative-sky-foreground",
+	"text-decorative-violet-foreground",
+	"text-decorative-emerald-foreground",
+	"text-decorative-orange-foreground",
+	"text-decorative-pink-foreground",
+	"text-decorative-cyan-foreground",
+	"text-decorative-lime-foreground",
+	"text-decorative-fuchsia-foreground",
 ];
 
 function getContainerNameColor(name: string): string {
@@ -49,16 +49,16 @@ function formatRowTimestamp(timestamp: string | undefined): string {
 function rowStateClass(props: LogRowProps): string {
 	const { isSelected, isPinned, isCurrentMatch, index, wrapText } = props;
 	if (isSelected && isPinned) {
-		return "bg-amber-200/80 dark:bg-amber-800/45 border-l-amber-500";
+		return "bg-feedback-warning-background border-l-feedback-warning-highlight";
 	}
 	if (isSelected) {
-		return "bg-primary/[0.08] dark:bg-primary/[0.15] border-l-primary";
+		return "bg-surface-background-emphasized border-l-primary";
 	}
 	if (isPinned) {
-		return "bg-amber-100/80 dark:bg-amber-900/35 border-l-amber-500 hover:bg-amber-100 dark:hover:bg-amber-900/45";
+		return "bg-feedback-warning-background/40 border-l-feedback-warning-highlight hover:bg-feedback-warning-background/60";
 	}
 	if (isCurrentMatch) {
-		return "bg-yellow-100 dark:bg-yellow-900/30 border-l-yellow-400 dark:border-l-yellow-600";
+		return "bg-feedback-warning-background/40 border-l-feedback-warning-highlight";
 	}
 	// Wrapped lines run to different heights, so the eye needs a band to tell
 	// one entry from the next. Single-line rows read fine on alignment alone.
@@ -210,7 +210,7 @@ export function LogRow(props: LogRowProps) {
 							onCopy(entry);
 						}}
 						aria-label="Copy log entry"
-						className="shrink-0 rounded p-1 opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
+						className="shrink-0 rounded p-1 pointer-fine:opacity-0 group-hover:opacity-100 hover:bg-muted focus-visible:opacity-100"
 					>
 						<CopyIcon className="size-3 text-muted-foreground" />
 					</ActionButton>

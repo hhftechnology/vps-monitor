@@ -40,10 +40,6 @@ vi.mock("../hooks/use-containers-dashboard-url-state", () => ({
 		mockUseContainersDashboardUrlState(...args),
 }));
 
-vi.mock("./dashboard-header", () => ({
-	DashboardHeader: () => <div>summary cards</div>,
-}));
-
 vi.mock("./containers-toolbar", () => ({
 	ContainersToolbar: () => <div>toolbar</div>,
 }));
@@ -197,9 +193,50 @@ describe("ContainersDashboard", () => {
 	it("renders the home dashboard without mounting closed overlay sheets", () => {
 		renderDashboard();
 
-		expect(screen.getByText("summary cards")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "Containers" })).toBeInTheDocument();
 		expect(mockContainersLogsSheet).not.toHaveBeenCalled();
 		expect(mockContainerDetailsSheet).not.toHaveBeenCalled();
+	});
+
+	it("preserves the requested page and hides totals before the first response", () => {
+		const setPage = vi.fn();
+		const url = mockUseContainersDashboardUrlState();
+		mockUseContainersDashboardUrlState.mockReturnValue({ ...url, page: 2, setPage });
+		mockUseContainersQuery.mockReturnValue({ isLoading: true, isFetching: true });
+		mockUseSystemStats.mockReturnValue({ isPending: true });
+		renderDashboard();
+
+		expect(setPage).not.toHaveBeenCalled();
+		expect(screen.getByLabelText("Container inventory")).toHaveAttribute("aria-busy", "true");
+		expect(screen.queryByText("pagination")).toBeNull();
+		expect(screen.queryByText("toolbar")).toBeNull();
+		expect(screen.queryByText(/0 containers/)).toBeNull();
+		expect(screen.queryByText("0%")).toBeNull();
+	});
+
+	it("clamps a page once the inventory is available", () => {
+		const setPage = vi.fn();
+		const url = mockUseContainersDashboardUrlState();
+		mockUseContainersDashboardUrlState.mockReturnValue({ ...url, page: 2, setPage });
+		renderDashboard();
+		expect(setPage).toHaveBeenCalledWith(1);
+	});
+
+	it("keeps the list available and retries failed system metrics without inventing zeros", () => {
+		const refetch = vi.fn();
+		mockUseSystemStats.mockReturnValue({ isError: true, refetch });
+		renderDashboard();
+		expect(screen.queryByText("0%")).toBeNull();
+		expect(screen.getByText("Select container-1")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Retry system stats" }));
+		expect(refetch).toHaveBeenCalledOnce();
+	});
+
+	it("distinguishes a measured zero from an absent sample", () => {
+		const stats = mockUseSystemStats().data;
+		mockUseSystemStats.mockReturnValue({ data: { ...stats, usage: { cpuPercent: 0, memoryPercent: 0 } } });
+		renderDashboard();
+		expect(screen.getAllByText("0%")).toHaveLength(2);
 	});
 
 	it("mounts the requested sheet only after the matching action is triggered", () => {

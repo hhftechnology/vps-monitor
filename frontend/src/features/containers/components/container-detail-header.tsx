@@ -67,7 +67,7 @@ function Stat({ label, value, detail, trend, tone }: StatProps) {
 			</span>
 			<span
 				className={`truncate text-sm font-medium tabular-nums ${
-					tone === "warn" ? "text-amber-700 dark:text-amber-400" : ""
+					tone === "warn" ? "text-feedback-warning-foreground" : ""
 				}`}
 				title={detail}
 			>
@@ -235,7 +235,7 @@ export function ContainerDetailHeader({
 										</Badge>
 									)}
 									{inspect?.State.OOMKilled && (
-										<Badge className="border-transparent bg-rose-500/10 text-rose-700 dark:text-rose-400">
+										<Badge className="border-transparent bg-feedback-danger-background/50 text-feedback-danger-foreground">
 											Out of memory
 										</Badge>
 									)}

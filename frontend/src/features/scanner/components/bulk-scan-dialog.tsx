@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ShieldCheckIcon, SkipForwardIcon } from "lucide-react";
 
+import { toast } from "@/lib/notifications";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -55,13 +56,15 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
       setStarted(true);
       setSelectedResult(null);
     } catch {
-      // mutation handles errors
+      toast.error("Could not start the bulk scan. Please retry.");
     }
   };
 
   const handleCancel = () => {
     if (jobId) {
-      cancelScanMutation.mutate(jobId);
+      cancelScanMutation.mutate(jobId, {
+        onError: () => toast.error("Could not cancel the scan"),
+      });
     }
   };
 
@@ -194,7 +197,7 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
                           <>
                             <Badge
                               variant={job.result.summary.total > 0 ? "destructive" : "outline"}
-                              className={job.result.summary.total === 0 ? "border-green-500 text-green-500" : ""}
+                              className={job.result.summary.total === 0 ? "border-feedback-success-foreground text-feedback-success-foreground" : ""}
                             >
                               {job.result.summary.total} vulns
                             </Badge>

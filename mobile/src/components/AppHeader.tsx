@@ -1,3 +1,4 @@
+import { navLayer } from "@/design-system/lib/layers";
 import { BrandMark } from "@/components/BrandMark";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ const AppHeader = () => {
   };
 
   return (
-    <header className="sticky top-0 z-50 glass-panel border-b px-4 pb-3 safe-area-top">
+    <header className={`sticky top-0 ${navLayer} glass-panel border-b px-4 pb-3 safe-area-top`}>
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <BrandMark className="w-14" />

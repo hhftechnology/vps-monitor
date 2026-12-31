@@ -1,9 +1,8 @@
-import { Button } from "@/design-system/components/Button";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Activity, Layers, Search, Bell, Box, FileText, History, Image, Network } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { MobileNav, NavItem } from "@/design-system/components/Nav";
 
-const navItems = [
+const destinations = [
   { path: "/", icon: Box, label: "Containers" },
   { path: "/search", icon: Search, label: "Logs" },
   { path: "/infrastructure", icon: Layers, label: "Hosts" },
@@ -15,37 +14,30 @@ const navItems = [
   { path: "/alerts", icon: Bell, label: "Alerts" },
 ];
 
-const BottomNav = () => {
-  const location = useLocation();
-  const navigate = useNavigate();
+export default function BottomNav() {
+  const { pathname } = useLocation();
+  const section = pathname.startsWith("/container/") ? "/"
+    : pathname.startsWith("/network/") ? "/networks" : pathname;
+  const current = destinations.find((item) => item.path === section);
+  const shortcuts = destinations.filter(({ path }) =>
+    ["/", "/search", "/alerts"].includes(path) && path !== section
+  );
 
   return (
-    <nav className="bottom-nav fixed bottom-0 left-0 right-0 z-50 bg-surface-background-primary border-t pt-3 safe-area-bottom">
-      <div className="overflow-x-auto px-2">
-        <div className="flex min-w-max items-center gap-1 px-2">
-        {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
-          return (
-            <Button appearance="ghost"
-              key={item.path}
-              aria-current={isActive ? "page" : undefined}
-              onClick={() => navigate(item.path)}
-              className={cn(
-                "flex h-12 min-w-[60px] flex-col items-center gap-0.5 rounded-lg px-3 py-1.5 transition-colors",
-                isActive
-                  ? "text-action-primary-background bg-action-primary-background/10"
-                  : "text-content-subtle hover:text-content-primary"
-              )}
-            >
-              <item.icon className="h-5 w-5 shrink-0" />
-              <span className="text-[10px] font-medium">{item.label}</span>
-            </Button>
-          );
-        })}
-        </div>
-      </div>
-    </nav>
+    <MobileNav
+      aria-label="Main navigation"
+      section={current?.label ?? (pathname === "/settings" ? "Settings" : "About")}
+      sectionIcon={current?.icon}
+      className="bottom-nav"
+      utilities={shortcuts.map(({ path, icon, label }) => (
+        <NavItem key={path} startIcon={icon} aria-label={label} render={<Link to={path} />} />
+      ))}
+    >
+      {destinations.map(({ path, icon, label }) => (
+        <NavItem key={path} selected={section === path} startIcon={icon} render={<Link to={path} />}>
+          {label}
+        </NavItem>
+      ))}
+    </MobileNav>
   );
-};
-
-export default BottomNav;
+}

@@ -64,6 +64,7 @@ jobs:
             (
               cd "$app"
               pnpm install --frozen-lockfile
+              node ../.github/scripts/verify-yads.mjs
               if [[ "$app" == mobile ]]; then pnpm run build:mobile; else pnpm run build; fi
               pnpm run lint
               pnpm run typecheck

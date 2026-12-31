@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -44,12 +45,12 @@ function getAlertColor(type: AlertType, acknowledged: boolean) {
   if (acknowledged) return "text-muted-foreground";
   switch (type) {
     case "container_stopped":
-      return "text-yellow-500";
+      return "text-feedback-warning-foreground";
     case "cpu_threshold":
     case "memory_threshold":
-      return "text-red-500";
+      return "text-feedback-danger-foreground";
     default:
-      return "text-orange-500";
+      return "text-feedback-warning-foreground";
   }
 }
 
@@ -91,7 +92,7 @@ function formatTimestamp(timestamp: number): string {
 
 export function AlertsList() {
   const { data, isLoading, error, refetch, isRefetching } = useAlertsQuery();
-  const { data: config } = useAlertConfigQuery();
+  const { data: config, error: configError, refetch: retryConfig } = useAlertConfigQuery();
   const acknowledgeMutation = useAcknowledgeAlertMutation();
 
   const [showAcknowledged, setShowAcknowledged] = useState(false);
@@ -120,11 +121,11 @@ export function AlertsList() {
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <Spinner className="mr-2 size-4" />
-          Loading alerts...
-        </CardContent>
+      <Card aria-busy="true" aria-label="Loading alerts" className="gap-4">
+        <span role="status" className="sr-only">Loading alerts…</span>
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-10 w-full max-w-sm" />
+        {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full" />)}
       </Card>
     );
   }
@@ -132,8 +133,9 @@ export function AlertsList() {
   if (error) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-destructive">
-          Failed to load alerts: {error.message}
+        <CardContent role="alert" className="space-y-3 px-0 py-8 text-center [overflow-wrap:anywhere]">
+          <p className="text-destructive">Failed to load alerts: {error.message}</p>
+          <Button variant="outline" disabled={isRefetching} onClick={() => refetch()}>Retry</Button>
         </CardContent>
       </Card>
     );
@@ -141,12 +143,18 @@ export function AlertsList() {
 
   return (
     <div className="space-y-6">
+      {configError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p>Alert configuration unavailable.</p>
+          <Button variant="outline" onClick={() => retryConfig()}>Retry configuration</Button>
+        </div>
+      )}
       {config && (
         <Card>
-          <CardHeader>
+          <CardHeader className="min-w-0 grid-cols-1 px-0">
             <CardTitle className="text-lg">Alert Configuration</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="min-w-0 px-0">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="flex items-center gap-2">
                 <Badge variant={config.enabled ? "default" : "secondary"}>
@@ -176,18 +184,19 @@ export function AlertsList() {
       )}
 
       <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
+        <CardHeader className="min-w-0 grid-cols-1 px-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <CardTitle>Alerts</CardTitle>
+              <h1 className="text-xl font-semibold tracking-tight">Alerts</h1>
               {unacknowledgedCount > 0 && (
                 <Badge variant="destructive">{unacknowledgedCount} new</Badge>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant={showAcknowledged ? "secondary" : "outline"}
-                size="sm"
+                className="min-h-10"
+                aria-pressed={showAcknowledged}
                 onClick={() => setShowAcknowledged(!showAcknowledged)}
               >
                 {showAcknowledged ? "Hide" : "Show"} acknowledged
@@ -196,7 +205,8 @@ export function AlertsList() {
                 <TooltipTrigger asChild>
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="icon"
+                    aria-label="Refresh alerts"
                     onClick={() => refetch()}
                     disabled={isRefetching}
                   >
@@ -210,13 +220,13 @@ export function AlertsList() {
             </div>
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="min-w-0 px-0">
           {filteredAlerts.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
               <BellIcon className="size-12 mb-4 opacity-50" />
               <p className="text-lg font-medium">No alerts</p>
               <p className="text-sm">
-                {showAcknowledged
+                {!data?.alerts.length
                   ? "No alerts have been triggered"
                   : "All alerts have been acknowledged"}
               </p>
@@ -230,7 +240,7 @@ export function AlertsList() {
                 return (
                   <div
                     key={alert.id}
-                    className={`flex items-start gap-4 p-4 rounded-lg border ${
+                    className={`flex items-start gap-2 p-3 sm:gap-4 sm:p-4 rounded-lg border [overflow-wrap:anywhere] ${
                       alert.acknowledged
                         ? "bg-muted/30 opacity-60"
                         : "bg-card"
@@ -240,7 +250,7 @@ export function AlertsList() {
                       <Icon className="size-5" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
                         <Badge
                           variant={alert.acknowledged ? "outline" : "secondary"}
                         >
@@ -256,7 +266,7 @@ export function AlertsList() {
                         )}
                       </div>
                       <p className="text-sm font-medium">{alert.message}</p>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-xs text-muted-foreground">
                         <span>Container: {alert.container_name}</span>
                         <span>Host: {alert.host}</span>
                         {alert.value !== undefined &&
@@ -273,7 +283,8 @@ export function AlertsList() {
                         <TooltipTrigger asChild>
                           <Button
                             variant="ghost"
-                            size="icon-sm"
+                            size="icon"
+                            aria-label={`Acknowledge ${formatAlertType(alert.type)} for ${alert.container_name} on ${alert.host}`}
                             onClick={() => handleAcknowledge(alert)}
                             disabled={acknowledgeMutation.isPending}
                           >

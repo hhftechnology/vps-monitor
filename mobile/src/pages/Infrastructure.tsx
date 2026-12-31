@@ -1,3 +1,4 @@
+import { ResourceListStatus } from "@/components/ResourceListStatus";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/design-system/components/Button";
@@ -19,7 +20,7 @@ interface StackAction {
 }
 
 function Stacks() {
-  const {data, error, isLoading} = useContainers();
+  const {data, error, isLoading, isRefetching, refetch} = useContainers();
   const [pending, setPending] = useState<StackAction | null>(null);
   const qc = useQueryClient();
   const apply = useMutation({
@@ -41,15 +42,14 @@ function Stacks() {
     stacks.set(key, stack);
   }
   return <>
-    {isLoading && <p role="status">Loading stacks…</p>}
-    {error && <p role="alert">{error.message}</p>}
+    <ResourceListStatus resource="stacks" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={!!data} />
     {data?.hostErrors?.map(e => <p role="alert" key={e.host}>{e.host} · {hostMessage(e)}</p>)}
-    {data && !stacks.size && <p>No Compose projects on reachable hosts.</p>}
+    {data && !error && !data.hostErrors?.length && !stacks.size && <p>No Compose projects on reachable hosts.</p>}
     {Array.from(stacks, ([key,{host, project, names}]) => (
       <Card key={key}>
         <h2 className="break-all font-semibold">{host} / {project}</h2>
         <p className="break-words text-content-subtle">{names.join(", ")}</p>
-        {data?.readOnly === false && <div className="flex flex-wrap gap-2">
+        {!error && data?.readOnly === false && <div className="flex flex-wrap gap-2">
           {(["start","stop","restart"] as const).map(action => (
             <Button key={action} appearance="secondary" className="capitalize" disabled={apply.isPending}
               onClick={() => setPending({host,project,action})}>{action}</Button>
@@ -60,7 +60,7 @@ function Stacks() {
     {pending && <ConfirmDialog open onOpenChange={open => { if (!open) setPending(null); }}
       title="Apply to the entire stack?" description={"This will " + pending.action + " every container in " + pending.project + " on " + pending.host + "."}
       destructive={pending.action !== "start"} onConfirm={() => {
-        if (data?.readOnly === false && !apply.isPending && stacks.has(JSON.stringify([pending.host, pending.project]))) apply.mutate(pending);
+        if (!error && data?.readOnly === false && !apply.isPending && stacks.has(JSON.stringify([pending.host, pending.project]))) apply.mutate(pending);
         setPending(null);
       }} />}
   </>;
@@ -68,12 +68,11 @@ function Stacks() {
 
 interface Volume {name: string; driver: string; host: string; mountpoint: string; created: string}
 function Volumes() {
-  const {data, isLoading, error} = useQuery({
+  const {data, isLoading, error, refetch, isRefetching} = useQuery({
     queryKey: ["volumes"],
     queryFn: () => apiClient<{volumes: Volume[]; hostErrors?: {host: string; message: string}[]}>("/api/v1/volumes"),
   });
-  if (isLoading) return <p>Loading volumes…</p>;
-  if (error) return <p role="alert">{error.message}</p>;
+  if (isLoading || error) return <ResourceListStatus resource="volumes" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={false} />;
   return <>
     {data?.hostErrors?.map(e => <p role="alert" key={e.host}>{e.host} · {hostMessage(e)}</p>)}
     {!data?.volumes?.length && <p>No volumes on reachable hosts.</p>}
@@ -93,13 +92,12 @@ interface Health {
   storage?: Observation & {droppedLines: number; backlog:number; freeBytes:number};
 }
 function CollectionHealth() {
-  const {data, error} = useQuery({
+  const {data, error, isLoading, refetch, isRefetching} = useQuery({
     queryKey: ["collection-health"],
     queryFn: () => apiClient<Health>("/api/v1/health/collection"),
     refetchInterval: 15000,
   });
-  if (error) return <p role="alert">{error.message}</p>;
-  if (!data) return <p>Checking hosts…</p>;
+  if (!data || error) return <ResourceListStatus resource="collection health" loading={isLoading} error={error} retry={() => refetch()} retrying={isRefetching} stale={false} />;
   return <>
     <h2 className="font-semibold">Collection · {data.status}</h2>
     {data.storage && <Card>

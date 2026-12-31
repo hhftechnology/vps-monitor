@@ -1,3 +1,4 @@
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { Cpu, MemoryStick, HardDrive, Box } from "lucide-react";
 import type { SystemStatsData } from "@/hooks/use-system-stats";
 import { formatPercent } from "@/lib/number-format";
@@ -21,19 +22,19 @@ const colorMap = {
 function StatCard({ icon: Icon, label, value, subValue, percent, color }: StatCardProps) {
   const c = colorMap[color];
   return (
-    <div className="glass-panel rounded-xl p-3 animate-fade-in">
+    <div className="glass-panel rounded-xl p-3">
       <div className="flex items-center gap-2 mb-2">
         <div className={`w-7 h-7 rounded-lg ${c.bg} flex items-center justify-center`}>
           <Icon className={`h-3.5 w-3.5 ${c.text}`} />
         </div>
-        <span className="text-xs text-content-subtle font-medium">{label}</span>
+        <span className="text-sm text-content-subtle font-medium">{label}</span>
       </div>
       <p className="text-lg font-bold">{value}</p>
-      {subValue && <p className="text-[10px] text-content-subtle">{subValue}</p>}
+      {subValue && <p className="text-sm text-content-subtle">{subValue}</p>}
       {percent !== undefined && (
         <div className="mt-2 h-1.5 rounded-full bg-surface-background-subtle overflow-hidden">
           <div
-            className={`h-full rounded-full ${c.bar} transition-all duration-500 bar-fill`}
+            className={`h-full rounded-full ${c.bar} transition-[width] bar-fill`}
             style={{ '--bar-width': `${Math.min(percent, 100)}%` } as React.CSSProperties}
           />
         </div>
@@ -65,16 +66,24 @@ interface SystemStatsGridProps {
   containersTotal?: number;
 }
 
-const SystemStatsGrid = ({ stats, isLoading, containersRunning = 0, containersTotal = 0 }: SystemStatsGridProps) => {
-  if (isLoading || !stats) {
+const SystemStatsGrid = ({ stats, isLoading, containersRunning, containersTotal }: SystemStatsGridProps) => {
+  if (isLoading) {
     return (
-      <div className="grid grid-cols-2 gap-3 mb-5">
+      <div className="grid grid-cols-2 gap-3 mb-5" aria-busy="true" role="region" aria-label="Loading system statistics">
+        <span className="sr-only">Loading system statistics…</span>
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="glass-panel rounded-xl p-3 h-24 animate-pulse" />
+          <div key={i} className="glass-panel rounded-xl p-3 space-y-2">
+            <Skeleton className="h-7 w-2/3" />
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton.Text size="sm" />
+            <Skeleton className="h-1.5 w-full rounded-full" />
+          </div>
         ))}
       </div>
     );
   }
+
+  if (!stats) return null;
 
   return (
     <div className="grid grid-cols-2 gap-3 mb-5">
@@ -105,9 +114,9 @@ const SystemStatsGrid = ({ stats, isLoading, containersRunning = 0, containersTo
       <StatCard
         icon={Box}
         label="Containers"
-        value={`${containersRunning}`}
-        subValue={`of ${containersTotal} total`}
-        percent={containersTotal ? (containersRunning / containersTotal) * 100 : 0}
+        value={containersRunning?.toString() ?? "—"}
+        subValue={containersTotal !== undefined ? `of ${containersTotal} total` : undefined}
+        percent={containersTotal && containersRunning !== undefined ? (containersRunning / containersTotal) * 100 : undefined}
         color="success"
       />
     </div>

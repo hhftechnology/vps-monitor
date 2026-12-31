@@ -112,7 +112,7 @@ export function ApiTokensSection() {
 						<p className="text-base font-medium sm:text-sm">
 							Token "{createdToken.name}" created
 						</p>
-						<p className="mt-1 text-base/6 text-amber-700 sm:text-sm/6 dark:text-amber-400">
+						<p className="mt-1 text-base/6 text-feedback-warning-foreground sm:text-sm/6">
 							Copy it now. It will not be shown again.
 						</p>
 						<div className="mt-3 flex items-center gap-2">

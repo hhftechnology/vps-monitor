@@ -3,8 +3,8 @@
 
 @layer base {
   :root {
-    --header-height: calc(32px + 0.75rem + max(1.25rem, env(safe-area-inset-top, 0px)));
-    --bottom-nav-height: calc(48px + 1.25rem + env(safe-area-inset-bottom, 0px));
+    --header-height: calc(40px + 0.75rem + max(1.25rem, env(safe-area-inset-top, 0px)));
+    --bottom-nav-height: calc(64px + 1rem + env(safe-area-inset-bottom, 0px));
     --active-bottom-nav-height: var(--bottom-nav-height);
     --terminal-bg: var(--surface-canvas);
     --terminal-fg: var(--content-primary);
@@ -45,6 +45,12 @@
 }
 
 @layer utilities {
+  nav.bottom-nav[data-mobile-nav] {
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    left: calc(0.5rem + env(safe-area-inset-left, 0px));
+    right: calc(0.5rem + env(safe-area-inset-right, 0px));
+  }
+
   .glass-panel {
     @apply bg-surface-background-primary/80 backdrop-blur-md border border-surface-border/50;
   }
@@ -87,7 +93,7 @@
   }
 
   .app-main-shell {
-    min-height: calc(100vh - var(--header-height) - var(--active-bottom-nav-height));
+    min-height: calc(100dvh - var(--header-height) - var(--active-bottom-nav-height));
   }
 
   .bar-fill {

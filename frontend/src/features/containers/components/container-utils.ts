@@ -184,16 +184,16 @@ export function getStateBadgeClass(state: string) {
 	const normalized = state.toLowerCase();
 	switch (normalized) {
 		case "running":
-			return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+			return "bg-feedback-success-background/50 text-feedback-success-foreground";
 		case "paused":
-			return "bg-amber-500/10 text-amber-700 dark:text-amber-400";
+			return "bg-feedback-warning-background/50 text-feedback-warning-foreground";
 		// A clean exit is not a failure; only "dead" earns an alarm colour.
 		case "exited":
 			return "bg-muted text-muted-foreground";
 		case "dead":
-			return "bg-rose-500/10 text-rose-700 dark:text-rose-400";
+			return "bg-feedback-danger-background/50 text-feedback-danger-foreground";
 		case "restarting":
-			return "bg-blue-500/10 text-blue-700 dark:text-blue-400";
+			return "bg-feedback-info-background/50 text-feedback-info-foreground";
 		case REMOVED_STATE:
 			return "bg-muted text-muted-foreground";
 		default:
@@ -204,11 +204,11 @@ export function getStateBadgeClass(state: string) {
 export function getHealthBadgeClass(health: string) {
 	switch (health) {
 		case "healthy":
-			return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
+			return "bg-feedback-success-background/50 text-feedback-success-foreground";
 		case "unhealthy":
-			return "bg-rose-500/10 text-rose-700 dark:text-rose-400";
+			return "bg-feedback-danger-background/50 text-feedback-danger-foreground";
 		case "starting":
-			return "bg-amber-500/10 text-amber-700 dark:text-amber-400";
+			return "bg-feedback-warning-background/50 text-feedback-warning-foreground";
 		default:
 			return "bg-muted text-muted-foreground";
 	}

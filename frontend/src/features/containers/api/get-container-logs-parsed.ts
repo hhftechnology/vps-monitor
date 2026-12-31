@@ -178,15 +178,15 @@ export function getLogLevelTextColor(level: LogLevel | undefined): string {
 		case "DEBUG":
 			return "text-muted-foreground";
 		case "INFO":
-			return "text-blue-600 dark:text-blue-400";
+			return "text-feedback-info-foreground";
 		case "WARN":
 		case "WARNING":
-			return "text-amber-600 dark:text-amber-400";
+			return "text-feedback-warning-foreground";
 		case "ERROR":
-			return "text-red-600 dark:text-red-400";
+			return "text-feedback-danger-foreground";
 		case "FATAL":
 		case "PANIC":
-			return "font-semibold text-red-700 dark:text-red-300";
+			return "font-semibold text-feedback-danger-foreground";
 		default:
 			return "text-muted-foreground";
 	}
@@ -196,17 +196,17 @@ export function getLogLevelBadgeColor(level: LogLevel | undefined): string {
 	switch (level ?? "UNKNOWN") {
 		case "TRACE":
 		case "DEBUG":
-			return "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300";
+			return "bg-surface-background-subtle text-content-subtle";
 		case "INFO":
-			return "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300";
+			return "bg-feedback-info-background text-feedback-info-foreground";
 		case "WARN":
 		case "WARNING":
-			return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300";
+			return "bg-feedback-warning-background text-feedback-warning-foreground";
 		case "ERROR":
-			return "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300";
+			return "bg-feedback-danger-background text-feedback-danger-foreground";
 		case "FATAL":
 		case "PANIC":
-			return "bg-red-200 text-red-900 dark:bg-red-950 dark:text-red-200 font-semibold";
+			return "bg-feedback-danger-background text-feedback-danger-foreground font-semibold";
 		default:
 			return "bg-muted text-muted-foreground";
 	}

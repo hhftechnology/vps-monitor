@@ -79,7 +79,7 @@ export function RunningEnvSummary({
 	return (
 		<div className="space-y-1">
 			{pending.length > 0 ? (
-				<p className="text-base text-amber-700 sm:text-sm dark:text-amber-400">
+				<p className="text-base text-feedback-warning-foreground sm:text-sm">
 					Not deployed yet: the running container has a different value or none
 					for {pending.join(", ")}. Deploy to apply the saved configuration.
 				</p>

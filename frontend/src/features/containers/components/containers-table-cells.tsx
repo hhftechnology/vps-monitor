@@ -57,8 +57,8 @@ export function SortButton({
 }
 
 const TONE_BADGE_CLASS = {
-	warn: "border-transparent bg-amber-500/10 text-amber-700 dark:text-amber-400",
-	fail: "border-transparent bg-rose-500/10 text-rose-700 dark:text-rose-400",
+	warn: "border-transparent bg-feedback-warning-background/50 text-feedback-warning-foreground",
+	fail: "border-transparent bg-feedback-danger-background/50 text-feedback-danger-foreground",
 } as const;
 
 /**

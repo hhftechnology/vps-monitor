@@ -1,7 +1,8 @@
+import { revealNavItem } from "@/lib/reveal-nav-item";
 import { Button as ActionButton } from "@/design-system/components/Button";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
 
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/design-system/components/Skeleton";
 
 import { useSettings } from "../hooks/use-settings";
 import { ScannerSection } from "./scanner-section";
@@ -59,7 +60,7 @@ const navLinkClass =
 
 export function SettingsPage() {
 	const [tab, setTab] = useQueryState("tab", parseAsSettingsTab);
-	const { data, isLoading, error } = useSettings();
+	const { data, isLoading, error, refetch } = useSettings();
 
 	return (
 		<main className="app-width px-4 py-8 sm:px-6 lg:px-8">
@@ -72,16 +73,17 @@ export function SettingsPage() {
 				</p>
 			</div>
 
-			<div className="mt-8 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-x-12">
+			<div className="mt-6 grid min-w-0 grid-cols-1 sm:mt-8 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-x-12">
 				<nav
 					aria-label="Settings sections"
-					className="-mx-2.5 flex gap-0.5 overflow-x-auto border-b border-border/70 px-2.5 pb-3 lg:sticky lg:top-20 lg:mx-0 lg:flex-col lg:self-start lg:border-b-0 lg:px-0 lg:pb-0"
+					className="-mx-2.5 flex min-w-0 gap-0.5 overflow-x-auto border-b border-border/70 px-2.5 pb-3 lg:sticky lg:top-20 lg:mx-0 lg:flex-col lg:self-start lg:border-b-0 lg:px-0 lg:pb-0"
 				>
 					{SETTINGS_TABS.map((value) => {
 						const isActive = value === tab;
 						return (
 							<ActionButton appearance="ghost"
 								key={value}
+								ref={isActive ? revealNavItem : undefined}
 								type="button"
 								aria-current={isActive ? "page" : undefined}
 								onClick={() => void setTab(value)}
@@ -97,17 +99,22 @@ export function SettingsPage() {
 					})}
 				</nav>
 
-				<div className="mt-6 max-w-4xl lg:mt-0">
+				<div className="mt-6 w-full min-w-0 max-w-4xl lg:mt-0">
 					{isLoading && (
-						<div className="flex items-center gap-2 py-2 text-base text-muted-foreground sm:text-sm">
-							<Spinner className="size-4" />
-							Loading settings…
+						<div role="status" aria-busy="true" className="space-y-4">
+							<span className="sr-only">Loading settings…</span>
+							<Skeleton.Text className="max-w-40" />
+							<Skeleton.Text className="max-w-md" />
+							<Skeleton className="h-12 w-full" />
 						</div>
 					)}
 					{error && (
-						<ErrorNote>Failed to load settings: {error.message}</ErrorNote>
+						<div className="space-y-3">
+							<ErrorNote>Failed to load settings. {error.message}</ErrorNote>
+							<ActionButton appearance="secondary" onClick={() => void refetch()}>Retry settings</ActionButton>
+						</div>
 					)}
-					{data && (
+					{data && !error && (
 						<div className="divide-y divide-border/70">
 							{tab === "connections" && (
 								<>

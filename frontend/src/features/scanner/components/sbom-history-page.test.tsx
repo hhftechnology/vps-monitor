@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SBOMHistoryPage } from "./sbom-history-page";
 
+vi.mock("@/features/containers/hooks/use-containers-query", () => ({
+  useContainersQuery: () => ({ data: { readOnly: true } }),
+}));
+
 const mockUseSBOMHistory = vi.fn();
 const mockUseSBOMHistoryDetail = vi.fn();
 const mockUseSBOMedImages = vi.fn();
@@ -69,6 +73,21 @@ describe("SBOMHistoryPage", () => {
       blob: new Blob(["{}"], { type: "application/json" }),
       filename: "sbom-1.json",
     });
+  });
+
+  it("offers a retry instead of claiming empty history on failure", () => {
+    const refetch = vi.fn();
+    mockUseSBOMHistory.mockReturnValue({ isError: true, refetch });
+    render(<SBOMHistoryPage />);
+    expect(screen.getByRole("alert").textContent).toMatch(/could not load/i);
+    expect(screen.queryByText(/no .* history found/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("hides destructive actions on a read-only host", () => {
+    render(<SBOMHistoryPage />);
+    expect(screen.queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
   });
 
   it("renders accessible sort controls with aria-sort state", () => {

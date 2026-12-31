@@ -1,3 +1,4 @@
+import { IconButton } from "@/components/IconButton";
 import { BrandMark } from "@/components/BrandMark";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -108,9 +109,9 @@ const Login = () => {
         className="absolute right-4"
         style={{ top: "max(1rem, env(safe-area-inset-top, 1rem))" }}
       >
-        <Button appearance="ghost" size="large" onClick={toggleTheme}>
+        <IconButton aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"} onClick={toggleTheme}>
           {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-        </Button>
+        </IconButton>
       </div>
 
       <div className="flex-1 flex items-center justify-center p-4">
@@ -368,13 +369,14 @@ const Login = () => {
                       required
                       className="h-11 pr-10"
                     />
-                    <Button appearance="ghost"
+                    <IconButton
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       type="button"
                       onClick={() => setShowPassword((visible) => !visible)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-content-subtle hover:text-content-primary transition-colors"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 text-content-subtle hover:text-content-primary transition-colors"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </Button>
+                    </IconButton>
                   </div>
                 </div>
               </>

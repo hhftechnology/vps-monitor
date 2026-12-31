@@ -1,3 +1,5 @@
+import { Button } from "@/design-system/components/Button";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { ContainerDetailsSheet } from "./container-details-sheet";
 import { BulkActions, selectionKey } from "./bulk-actions";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,14 +47,15 @@ const NO_STATS: ContainerStatsMap = {};
 
 export function ContainersDashboard() {
 	const queryClient = useQueryClient();
-	const { data, error, isError, isFetching, isLoading, refetch } =
+	const { data, error, isError, isFetching, isLoading, dataUpdatedAt, refetch } =
 		useLiveContainersQuery();
-	const { data: systemStats } = useSystemStats();
+	const stats = useSystemStats();
+	const systemStats = stats.data;
 	const systemHistory = useSystemUsageHistory(systemStats?.usage);
 	const { statsMap, statsHistory } = useContainerStats();
 
 	const containers = data?.containers ?? NO_CONTAINERS;
-	const isReadOnly = data?.readOnly ?? false;
+	const isReadOnly = !data || isError || data.readOnly;
 	const hosts = data?.hosts ?? [];
 	const hostErrors = data?.hostErrors ?? [];
 	const { data: hostsStatsData } = useHostsStats(hosts.length > 1);
@@ -64,9 +67,10 @@ export function ContainersDashboard() {
 
 	// Containers that were removed but still have stored logs show up as an extra
 	// dashboard state. Without log persistence there is nothing to synthesize.
-	const { data: historyStatus } = useHistoryStatus();
-	const isHistoryEnabled = historyStatus?.enabled === true;
-	const { data: storedContainers } = useHistoryContainers(isHistoryEnabled);
+	const history = useHistoryStatus();
+	const isHistoryEnabled = history.data?.enabled === true;
+	const stored = useHistoryContainers(isHistoryEnabled);
+	const storedContainers = stored.data;
 	const removedContainers = useMemo(
 		() =>
 			isHistoryEnabled && storedContainers
@@ -187,11 +191,24 @@ export function ContainersDashboard() {
 			? 1
 			: Math.ceil(filteredContainers.length / pageSize);
 
+	const removedView = stateFilter === REMOVED_STATE;
+	const historyQuery = isHistoryEnabled ? stored : history;
+	const waitingForHistory = removedView && historyQuery.isPending;
+	const historyFailed = removedView && historyQuery.isError;
+	const unavailable = hostErrors.length > 0 && (hostFilter === "all"
+		? hostErrors.length >= hosts.length
+		: hostErrors.some((issue) => issue.host === hostFilter));
+	const inventoryPending = isLoading || (Boolean(data) && waitingForHistory);
+	const inventoryFailed = !data && isError;
+	// An incomplete response cannot establish that a bookmarked page is invalid.
+	const canClamp = Boolean(data) && !isError && !waitingForHistory && !historyFailed &&
+		hostErrors.length === 0 && groupBy !== "compose";
+
 	useEffect(() => {
-		if (page > totalPages) {
+		if (canClamp && page > totalPages) {
 			setPage(totalPages);
 		}
-	}, [page, totalPages, setPage]);
+	}, [canClamp, page, totalPages, setPage]);
 
 	const startIndex = filteredContainers.length ? (page - 1) * pageSize + 1 : 0;
 	const endIndex = filteredContainers.length
@@ -284,20 +301,34 @@ export function ContainersDashboard() {
 	};
 
 	return (
-		<div className="w-full">
+		<div className="w-full min-w-0">
 			<DashboardHeader
-				totalContainers={containers.length}
-				hostname={systemStats?.hostInfo.hostname ?? "this host"}
-				platform={systemStats?.hostInfo.platform ?? "unknown"}
-				kernel={systemStats?.hostInfo.kernelVersion ?? ""}
-				cpuPercent={Math.round(systemStats?.usage.cpuPercent ?? 0)}
-				memoryPercent={Math.round(systemStats?.usage.memoryPercent ?? 0)}
+				totalContainers={data && !unavailable ? containers.length : undefined}
+				partial={hostErrors.length > 0}
+				loading={isLoading}
+				stats={systemStats}
+				statsPending={stats.isPending}
 				systemHistory={systemHistory}
 				hostsStats={hostsStatsData?.hosts}
 			/>
 
+			{stats.isError && (
+				<div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-feedback-warning-foreground">
+					{systemStats
+						? `Refresh failed. System stats last updated at ${new Date(stats.dataUpdatedAt).toLocaleTimeString()}.`
+						: "System stats are unavailable."}
+					<Button appearance="secondary" onClick={() => void stats.refetch()}>Retry system stats</Button>
+				</div>
+			)}
+			{data && isError && (
+				<p role="alert" className="mt-4 text-sm text-feedback-warning-foreground">
+					Refresh failed. Showing containers from {new Date(dataUpdatedAt).toLocaleTimeString()}.
+					Refresh to see current status.
+				</p>
+			)}
+
 			{hostErrors.length > 0 && (
-				<div className="mt-6 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3">
+				<div className="mt-6 rounded-lg border border-feedback-warning-highlight/40 bg-feedback-warning-background/25 px-4 py-3">
 					<p className="text-base font-medium sm:text-sm">
 						{hostErrors.length === 1
 							? "A host could not be reached"
@@ -318,7 +349,7 @@ export function ContainersDashboard() {
 
 			{/* Unreachable hosts already have the banner above. */}
 			{collectionIssues.length > 0 && (
-				<div className="mt-6 rounded-lg border border-amber-500/40 bg-amber-500/5 px-4 py-3">
+				<div className="mt-6 rounded-lg border border-feedback-warning-highlight/40 bg-feedback-warning-background/25 px-4 py-3">
 					<p className="text-base font-medium sm:text-sm">
 						Log collection is degraded
 					</p>
@@ -343,7 +374,14 @@ export function ContainersDashboard() {
 				</div>
 			)}
 
-			<section className="mt-8">
+			<section className="mt-8" aria-label="Container inventory" aria-busy={inventoryPending}>
+				{inventoryPending ? (
+					<div className="flex flex-wrap gap-3">
+						<Skeleton className="h-8 w-full max-w-sm" />
+						<Skeleton className="h-8 w-32 sm:ml-auto" />
+						<Skeleton className="h-8 w-24" />
+					</div>
+				) : data && (
 				<ContainersToolbar
 					searchTerm={searchTerm}
 					onSearchChange={setSearchTerm}
@@ -363,12 +401,13 @@ export function ContainersDashboard() {
 					dateRange={dateRange}
 					onDateRangeChange={setDateRange}
 					onDateRangeClear={clearDateRange}
-					stateCounts={stateCounts}
+					stateCounts={unavailable || isError ? undefined : stateCounts}
 					stateFilter={stateFilter}
 					onStateFilterChange={setStateFilter}
 					onRefresh={refetch}
 					isFetching={isFetching}
 				/>
+				)}
 
 				<div className="mt-6">
 					{!isReadOnly && <BulkActions containers={filteredContainers.filter(c => selection.includes(selectionKey(c)))}
@@ -377,9 +416,10 @@ export function ContainersDashboard() {
                         selectedIds={selection}
                         onToggleSelect={toggle}
                         onViewStats={setDetails}
-						isLoading={isLoading}
-						isError={isError}
-						error={error}
+						isLoading={inventoryPending}
+						isError={inventoryFailed || historyFailed || (unavailable && !removedView)}
+						error={inventoryFailed ? error : historyFailed ? historyQuery.error :
+							unavailable ? new Error("Container inventory unavailable for the selected hosts.") : null}
 						groupBy={groupBy}
 						sortKey={sortKey}
 						sortDirection={sortDirection}
@@ -390,7 +430,9 @@ export function ContainersDashboard() {
 						emptyMessage={
 							stateFilter === REMOVED_STATE
 								? "No removed containers with stored logs."
-								: "No containers found."
+								: containers.length && stateFilter === DEFAULT_STATE_FILTER
+									? "No running containers. Choose All states to see stopped containers."
+									: "No containers found."
 						}
 						hasActiveFilters={hasActiveFilters}
 						onClearFilters={clearFilters}
@@ -416,12 +458,13 @@ export function ContainersDashboard() {
 							})
 						}
 						onRetry={() => {
-							void refetch();
+							if (!inventoryFailed && historyFailed) void historyQuery.refetch();
+							else void refetch();
 						}}
 					/>
 				</div>
 
-				{!groupedItems && (
+				{!groupedItems && !inventoryPending && !historyFailed && !unavailable && filteredContainers.length > 0 && (
 					<div className="mt-6">
 						<ContainersPagination
 							totalItems={filteredContainers.length}
