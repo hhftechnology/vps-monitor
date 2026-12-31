@@ -32,7 +32,7 @@ func (f *fakeBotRelayService) RelayCommand(_ context.Context, chatID, text strin
 
 func TestRelayBotCommandRejectsWhenAuthDisabled(t *testing.T) {
 	router := &APIRouter{
-		registry: services.NewRegistry(nil, nil, auth.NewDisabledService(), &config.Config{
+		registry: services.NewRegistry(nil, nil, nil, &config.Config{
 			Bot: config.BotConfig{Enabled: true, Mode: config.BotModeJWTRelay},
 		}, nil),
 		botService: &fakeBotRelayService{},
@@ -171,10 +171,11 @@ func newUsableAuthService(t *testing.T) *auth.Service {
 	if err != nil {
 		t.Fatalf("HashPassword() error = %v", err)
 	}
-	return auth.NewServiceFromFileConfig(&config.FileAuthConfig{
-		Enabled:           true,
-		JWTSecret:         "jwt-secret",
-		AdminUsername:     "admin",
-		AdminPasswordHash: hash,
-	})
+	svc, err := auth.NewService(&config.FileAuthConfig{
+		Enabled: true, JWTSecret: "jwt-secret", Users: []config.User{{Username: "admin", PasswordHash: hash, Role: auth.RoleAdmin}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc
 }

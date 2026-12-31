@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/tooltip";
 
 import { useContainerHistory } from "../hooks/use-container-history";
-import { useContainerStats } from "../hooks/use-container-stats";
+import { useContainerStats } from "../hooks/use-container-stream";
 import type { ContainerInfo } from "../types";
 import { ContainerStatsCharts } from "./container-stats-charts";
 import { EnvironmentVariables } from "./environment-variables";

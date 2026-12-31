@@ -10,18 +10,22 @@ import (
 	"github.com/hhftechnology/vps-monitor/internal/config"
 	"github.com/hhftechnology/vps-monitor/internal/coolify"
 	"github.com/hhftechnology/vps-monitor/internal/docker"
+	"github.com/hhftechnology/vps-monitor/internal/dokploy"
 	"github.com/hhftechnology/vps-monitor/internal/models"
 )
 
 // Registry holds all runtime services behind a RWMutex, allowing hot-swap.
 type Registry struct {
 	mu      sync.RWMutex
+	dokploy *dokploy.MultiClient
 	docker  *docker.MultiHostClient
 	coolify *coolify.MultiClient
 	auth    *auth.Service
 	config  *config.Config
 	alerts  *alerts.Monitor
 
+	streamContext context.Context
+	stopStreams   context.CancelFunc
 	dockerRefs    map[*docker.MultiHostClient]int
 	dockerWaiters map[*docker.MultiHostClient]chan struct{}
 }
@@ -32,9 +36,19 @@ func NewRegistry(
 	coolifyClient *coolify.MultiClient,
 	authService *auth.Service,
 	cfg *config.Config,
-	alertMonitor *alerts.Monitor,
+	monitors ...*alerts.Monitor,
 ) *Registry {
-	return &Registry{
+	var alertMonitor *alerts.Monitor
+	if len(monitors) > 0 {
+		alertMonitor = monitors[0]
+	}
+	var dokployClient *dokploy.MultiClient
+	if cfg != nil {
+		dokployClient = dokploy.NewMultiClient(cfg.DokployHosts)
+	}
+	streamContext, stopStreams := context.WithCancel(context.Background())
+	return &Registry{streamContext: streamContext, stopStreams: stopStreams,
+		dokploy: dokployClient,
 		docker:  dockerClient,
 		coolify: coolifyClient,
 		auth:    authService,
@@ -93,12 +107,24 @@ func (r *Registry) StreamContainerStats(ctx context.Context, hostName, container
 		return nil, nil, errors.New("docker client unavailable")
 	}
 
+	r.mu.RLock()
+	if client != r.docker {
+		r.mu.RUnlock()
+		release()
+		return nil, nil, errors.New("docker client changed")
+	}
+	generation := r.streamContext
+	r.mu.RUnlock()
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(generation, cancel)
 	srcStatsCh, srcErrCh := client.StreamContainerStats(ctx, hostName, containerID)
 	statsCh := make(chan models.ContainerStats)
 	errCh := make(chan error, 1)
 
 	go func() {
 		defer release()
+		defer stop()
+		defer cancel()
 		defer close(statsCh)
 		defer close(errCh)
 
@@ -163,6 +189,8 @@ func (r *Registry) SwapDocker(newClient *docker.MultiHostClient) *docker.MultiHo
 		r.mu.Unlock()
 		return old
 	}
+	r.stopStreams()
+	r.streamContext, r.stopStreams = context.WithCancel(context.Background())
 	r.docker = newClient
 	if newClient != nil {
 		if _, ok := r.dockerRefs[newClient]; !ok {
@@ -178,7 +206,6 @@ func (r *Registry) SwapDocker(newClient *docker.MultiHostClient) *docker.MultiHo
 	if refs := r.dockerRefs[old]; refs == 0 {
 		delete(r.dockerRefs, old)
 		r.mu.Unlock()
-		old.Close()
 		return old
 	}
 
@@ -187,7 +214,7 @@ func (r *Registry) SwapDocker(newClient *docker.MultiHostClient) *docker.MultiHo
 	r.mu.Unlock()
 
 	<-waitCh
-	old.Close()
+
 	return old
 }
 
@@ -213,4 +240,20 @@ func (r *Registry) SwapAlerts(monitor *alerts.Monitor) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.alerts = monitor
+}
+func (r *Registry) Docker() *docker.MultiHostClient {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.docker
+}
+
+func (r *Registry) Dokploy() *dokploy.MultiClient {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.dokploy
+}
+func (r *Registry) SwapDokploy(client *dokploy.MultiClient) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dokploy = client
 }

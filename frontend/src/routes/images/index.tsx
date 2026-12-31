@@ -1,3 +1,4 @@
+import { AppHeader } from "@/components/app-header";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { ImagesTable } from "@/features/images/components/images-table";
@@ -12,8 +13,11 @@ export const Route = createFileRoute("/images/")({
 
 function ImagesPage() {
   return (
-    <main className="container mx-auto px-4 py-8">
+    <>
+      <AppHeader />
+      <main className="app-width px-4 py-8 sm:px-6 lg:px-8">
       <ImagesTable />
     </main>
+    </>
   );
 }

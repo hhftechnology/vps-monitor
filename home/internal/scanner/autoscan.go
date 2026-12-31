@@ -287,7 +287,7 @@ func (a *AutoScanner) pollForChanges() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	imagesByHost, _, err := dockerClient.ListImagesAllHosts(ctx)
+	imagesByHost, _, err := dockerClient.ListImagesByHost(ctx)
 	release()
 	if err != nil {
 		log.Printf("Auto-scanner poll: failed to list images: %v", err)

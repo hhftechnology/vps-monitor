@@ -1,3 +1,4 @@
+import type { HostError } from "@/features/containers/types";
 import { authenticatedFetch } from "@/lib/api-client";
 import { API_BASE_URL } from "@/types/api";
 
@@ -6,6 +7,7 @@ import type { ImageInfo } from "../types";
 const IMAGES_ENDPOINT = `${API_BASE_URL}/api/v1/images`;
 
 export interface GetImagesResponse {
+  hostErrors: HostError[];
   images: ImageInfo[];
   readOnly: boolean;
 }
@@ -31,7 +33,9 @@ export async function getImages(): Promise<GetImagesResponse> {
     throw new Error("Unexpected response format");
   }
 
+  const errors = (data as { hostErrors?: HostError[] }).hostErrors;
   return {
+    hostErrors: Array.isArray(errors) ? errors : [],
     images: images as ImageInfo[],
     readOnly,
   };

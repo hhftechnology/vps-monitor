@@ -10,6 +10,12 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const (
+	wsPingInterval = 30 * time.Second
+	wsPongTimeout  = 40 * time.Second
+	wsWriteTimeout = 10 * time.Second
+)
+
 // HandleContainerStats handles WebSocket connections for real-time container stats
 func (ar *APIRouter) HandleContainerStats(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -26,6 +32,7 @@ func (ar *APIRouter) HandleContainerStats(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer ws.Close()
+	ws.SetReadLimit(4096)
 
 	// Set up ping/pong keep-alive
 	ws.SetReadDeadline(time.Now().Add(wsPongTimeout))

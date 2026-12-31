@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { DownloadIcon, FileCheck2Icon, FileTextIcon, HistoryIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
@@ -181,14 +178,9 @@ export function SBOMDialog({ isOpen, onOpenChange, imageRef, host, onJobCreated 
           <div className="space-y-4">
             <div className="space-y-1">
               <label htmlFor="sbom-format" className="text-sm font-medium">Format</label>
-              <Select value={format} onValueChange={(value) => setFormat(value as SBOMFormat)}>
-                <SelectTrigger id="sbom-format">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+              <Select value={format} onValueChange={(value) => setFormat(value as SBOMFormat)} id="sbom-format">
                   <SelectItem value="spdx-json">SPDX (JSON)</SelectItem>
                   <SelectItem value="cyclonedx-json">CycloneDX (JSON)</SelectItem>
-                </SelectContent>
               </Select>
             </div>
             <div className="flex justify-end gap-2">

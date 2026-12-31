@@ -1,3 +1,4 @@
+import { Button as ActionButton } from "@/design-system/components/Button";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +19,8 @@ const mockContainerDetailsSheet = vi.fn((_props: unknown) => (
 	<div data-testid="details-sheet" />
 ));
 
-vi.mock("../hooks/use-containers-query", () => ({
-	useContainersQuery: (...args: unknown[]) => mockUseContainersQuery(...args),
+vi.mock("../hooks/use-live-containers-query", () => ({
+	useLiveContainersQuery: (...args: unknown[]) => mockUseContainersQuery(...args),
 }));
 
 vi.mock("../api/container-actions", () => ({
@@ -29,6 +30,7 @@ vi.mock("../api/container-actions", () => ({
 	removeContainer: (...args: unknown[]) => mockRemoveContainer(...args),
 }));
 
+vi.mock("../hooks/use-container-stats", () => ({ useContainerStats: () => ({statsMap:{},statsHistory:{}}) }));
 vi.mock("../hooks/use-system-stats", () => ({
 	useSystemStats: (...args: unknown[]) => mockUseSystemStats(...args),
 }));
@@ -38,8 +40,8 @@ vi.mock("../hooks/use-containers-dashboard-url-state", () => ({
 		mockUseContainersDashboardUrlState(...args),
 }));
 
-vi.mock("./containers-summary-cards", () => ({
-	ContainersSummaryCards: () => <div>summary cards</div>,
+vi.mock("./dashboard-header", () => ({
+	DashboardHeader: () => <div>summary cards</div>,
 }));
 
 vi.mock("./containers-toolbar", () => ({
@@ -68,20 +70,20 @@ vi.mock("./containers-table", () => ({
 	}) => (
 		<div>
 			{pageItems.map((item) => (
-				<button
+				<ActionButton appearance="ghost"
 					key={item.id}
 					type="button"
-					onClick={() => onToggleSelect(item.id)}
+					onClick={() => onToggleSelect(JSON.stringify(["local", item.id]))}
 				>
 					Select {item.id}
-				</button>
+				</ActionButton>
 			))}
-			<button type="button" onClick={() => onViewLogs(pageItems[0])}>
+			<ActionButton appearance="ghost" type="button" onClick={() => onViewLogs(pageItems[0])}>
 				Open logs
-			</button>
-			<button type="button" onClick={() => onViewStats(pageItems[0])}>
+			</ActionButton>
+			<ActionButton appearance="ghost" type="button" onClick={() => onViewStats(pageItems[0])}>
 				Open stats
-			</button>
+			</ActionButton>
 		</div>
 	),
 }));
@@ -174,7 +176,7 @@ describe("ContainersDashboard", () => {
 			setHostFilter: vi.fn(),
 			sortDirection: "desc",
 			setSortDirection: vi.fn(),
-			sortBy: "created",
+			sortKey: "created",
 			setSortBy: vi.fn(),
 			groupBy: "none",
 			setGroupBy: vi.fn(),

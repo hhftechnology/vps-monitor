@@ -13,11 +13,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -122,14 +119,9 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
           <div className="space-y-4">
             <div className="space-y-1">
               <label htmlFor="scanner-select" className="text-sm font-medium">Scanner</label>
-              <Select value={scanner} onValueChange={(value) => setScanner(value as ScannerType)}>
-                <SelectTrigger id="scanner-select" className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+              <Select value={scanner} onValueChange={(value) => setScanner(value as ScannerType)} id="scanner-select" className="w-40">
                   <SelectItem value="grype">Grype</SelectItem>
                   <SelectItem value="trivy">Trivy</SelectItem>
-                </SelectContent>
               </Select>
             </div>
             <div className="flex justify-end gap-2">

@@ -1,191 +1,163 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-} from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
+import { getAuthToken, removeAuthToken, setAuthToken } from "@/lib/api-client";
+import { isAuthEnabled as fetchIsAuthEnabled } from "@/lib/auth-config";
 import { API_BASE_URL } from "@/types/api";
 
 interface User {
-  username: string;
-  role: string;
+	username: string;
+	role: string;
 }
 
 interface AuthContextType {
-  user: User | null;
-  token: string | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  isAuthEnabled: boolean;
-  login: (username: string, password: string) => Promise<void>;
-  logout: () => void;
-  checkAuth: () => Promise<boolean>;
+	user: User | null;
+	token: string | null;
+	isAuthenticated: boolean;
+	isLoading: boolean;
+	isAuthEnabled: boolean;
+	login: (username: string, password: string) => Promise<void>;
+	/** Signs in with a session token issued by the OIDC callback. */
+	loginWithToken: (token: string) => Promise<void>;
+	logout: () => void;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-const TOKEN_KEY = "vps-monitor_auth_token";
+export const AuthContext = createContext<AuthContextType | undefined>(
+	undefined,
+);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isAuthEnabled, setIsAuthEnabled] = useState(true);
+	const queryClient = useQueryClient();
+	const [user, setUser] = useState<User | null>(null);
+	const [token, setToken] = useState<string | null>(getAuthToken);
+	const [isLoading, setIsLoading] = useState(true);
+	const [isAuthEnabled, setIsAuthEnabled] = useState(true);
 
-  // Check if authentication is enabled on the backend
-  const checkIfAuthEnabled = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ username: "", password: "" }),
-      });
+	useEffect(() => {
+		async function checkIfAuthEnabled() {
+			try {
+				setIsAuthEnabled(await fetchIsAuthEnabled());
+			} catch (error) {
+				// Status unknown - keep the default (enabled) to fail closed
+				console.error("Failed to check auth status:", error);
+			} finally {
+				setIsLoading(false);
+			}
+		}
 
-      // If we get a 404, auth is disabled. Any other response means auth is enabled
-      if (response.status === 404) {
-        setIsAuthEnabled(false);
-      }
-    } catch (error) {
-      // If the request fails, assume auth is enabled to be safe
-      console.error("Failed to check auth status:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+		async function verifyToken(tokenToVerify: string) {
+			try {
+				const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+					headers: {
+						Authorization: `Bearer ${tokenToVerify}`,
+					},
+				});
 
-  const verifyToken = useCallback(async (tokenToVerify: string) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${tokenToVerify}`,
-        },
-      });
+				// A sign-in while this check ran (the SSO callback, say) stored a
+				// new token; this answer is about the old one and must not undo it.
+				if (getAuthToken() !== tokenToVerify) {
+					return;
+				}
 
-      if (response.ok) {
-        const data = await response.json();
-        setUser(data.user);
-        setToken(tokenToVerify);
-        setIsAuthEnabled(true);
-      } else if (response.status === 404) {
-        // Auth endpoint doesn't exist - auth is disabled
-        setIsAuthEnabled(false);
-        localStorage.removeItem(TOKEN_KEY);
-        setToken(null);
-        setUser(null);
-      } else {
-        // Token is invalid, clear it
-        localStorage.removeItem(TOKEN_KEY);
-        setToken(null);
-        setUser(null);
-      }
-    } catch (error) {
-      console.error("Failed to verify token:", error);
-      localStorage.removeItem(TOKEN_KEY);
-      setToken(null);
-      setUser(null);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+				if (response.ok) {
+					const data = await response.json();
+					setUser(data.user);
+					setToken(tokenToVerify);
+					setIsAuthEnabled(true);
+				} else if (response.status === 404) {
+					// Auth endpoint doesn't exist - auth is disabled
+					setIsAuthEnabled(false);
+					removeAuthToken();
+					setToken(null);
+					setUser(null);
+				} else if (response.status === 401) {
+					// Only a 401 rejects the token. A restart or a proxy error keeps
+					// it for the next request to decide.
+					removeAuthToken();
+					setToken(null);
+					setUser(null);
+				}
+			} catch (error) {
+				console.error("Failed to verify token:", error);
+			} finally {
+				setIsLoading(false);
+			}
+		}
 
-  useEffect(() => {
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    if (storedToken) {
-      setToken(storedToken);
-      verifyToken(storedToken);
-    } else {
-      checkIfAuthEnabled();
-    }
-  }, [verifyToken, checkIfAuthEnabled]);
+		const storedToken = getAuthToken();
+		if (storedToken) {
+			verifyToken(storedToken);
+		} else {
+			checkIfAuthEnabled();
+		}
+	}, []);
 
-  // Check authentication status
-  const checkAuth = async (): Promise<boolean> => {
-    const storedToken = localStorage.getItem(TOKEN_KEY);
-    if (!storedToken) {
-      return false;
-    }
+	const login = async (username: string, password: string) => {
+		try {
+			const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ username, password }),
+			});
 
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
-        headers: {
-          Authorization: `Bearer ${storedToken}`,
-        },
-      });
+			if (!response.ok) {
+				const errorText = await response.text();
+				throw new Error(errorText || "Login failed");
+			}
 
-      if (response.ok) {
-        const data = await response.json();
-        setUser(data.user);
-        setToken(storedToken);
-        return true;
-      }
+			const data = await response.json();
 
-      // Token is invalid
-      localStorage.removeItem(TOKEN_KEY);
-      setToken(null);
-      setUser(null);
-      return false;
-    } catch (error) {
-      console.error("Failed to check auth:", error);
-      return false;
-    }
-  };
+			setAuthToken(data.token);
+			setToken(data.token);
+			setUser(data.user);
+		} catch (error) {
+			console.error("Login error:", error);
+			throw error;
+		}
+	};
 
-  const login = async (username: string, password: string) => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ username, password }),
-      });
+	const loginWithToken = async (newToken: string) => {
+		const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+			headers: { Authorization: `Bearer ${newToken}` },
+		});
+		if (!response.ok) {
+			throw new Error("Sign-in failed. Please try again.");
+		}
+		const data = await response.json();
+		setAuthToken(newToken);
+		setToken(newToken);
+		setUser(data.user);
+	};
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(errorText || "Login failed");
-      }
+	const logout = () => {
+		removeAuthToken();
+		setToken(null);
+		setUser(null);
+		// Nothing fetched under the old session should outlive it.
+		queryClient.clear();
+	};
 
-      const data = await response.json();
+	const value: AuthContextType = {
+		user,
+		token,
+		isAuthenticated: !!token && !!user,
+		isLoading,
+		isAuthEnabled,
+		login,
+		loginWithToken,
+		logout,
+	};
 
-      // Store token and user
-      localStorage.setItem(TOKEN_KEY, data.token);
-      setToken(data.token);
-      setUser(data.user);
-    } catch (error) {
-      console.error("Login error:", error);
-      throw error;
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setUser(null);
-  };
-
-  const value: AuthContextType = {
-    user,
-    token,
-    isAuthenticated: !!token && !!user,
-    isLoading,
-    isAuthEnabled,
-    login,
-    logout,
-    checkAuth,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+	return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return context;
+	const context = useContext(AuthContext);
+	if (context === undefined) {
+		throw new Error("useAuth must be used within an AuthProvider");
+	}
+	return context;
 }

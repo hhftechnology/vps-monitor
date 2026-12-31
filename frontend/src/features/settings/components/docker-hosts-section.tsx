@@ -1,414 +1,382 @@
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
+import { toast } from "@/lib/notifications";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 
 import { useTestDockerHost, useUpdateDockerHosts } from "../hooks/use-settings";
 import type { DockerHostsConfig } from "../types";
-import { EnvBadge } from "./env-badge";
+import { showResultToast } from "./mutation-toast";
+import { SaveButton } from "./save-button";
+import {
+	EnvBadge,
+	Field,
+	Note,
+	Outcome,
+	SettingsSection,
+	SettingsTable,
+	TBody,
+	Td,
+	Th,
+	THead,
+	Well,
+} from "./settings-ui";
+import { TruncatedValue } from "./truncated-value";
 
 interface DockerHostsSectionProps {
-  config: DockerHostsConfig;
+	config: DockerHostsConfig;
 }
 
 interface EditingHost {
-  name: string;
-  host: string;
+	name: string;
+	host: string;
 }
 
+const EMPTY_HOST: EditingHost = { name: "", host: "" };
+
 export function DockerHostsSection({ config }: DockerHostsSectionProps) {
-  const envHosts = config.hosts.filter((h) => h.source === "env");
-  const [fileHosts, setFileHosts] = useState<EditingHost[]>(
-    config.hosts.filter((h) => h.source !== "env").map(({ name, host }) => ({ name, host })),
-  );
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editingHost, setEditingHost] = useState<EditingHost>({
-    name: "",
-    host: "",
-  });
-  const [isAdding, setIsAdding] = useState(false);
-  const [newHost, setNewHost] = useState<EditingHost>({
-    name: "",
-    host: "",
-  });
-  const [testResults, setTestResults] = useState<
-    Record<string, { success: boolean; message: string }>
-  >({});
-  const [testingKeys, setTestingKeys] = useState<Set<string>>(new Set());
+	const envHosts = config.hosts.filter((h) => h.source === "env");
+	const originalFileHosts = config.hosts
+		.filter((h) => h.source !== "env")
+		.map(({ name, host }) => ({ name, host }));
 
-  const updateMutation = useUpdateDockerHosts();
-  const testMutation = useTestDockerHost();
+	const [fileHosts, setFileHosts] = useState<EditingHost[]>(originalFileHosts);
+	const [editingIndex, setEditingIndex] = useState<number | null>(null);
+	const [editingHost, setEditingHost] = useState<EditingHost>(EMPTY_HOST);
+	const [isAdding, setIsAdding] = useState(false);
+	const [newHost, setNewHost] = useState<EditingHost>(EMPTY_HOST);
+	const [testResults, setTestResults] = useState<
+		Record<string, { success: boolean; message: string }>
+	>({});
+	const [testingKey, setTestingKey] = useState<string | null>(null);
 
-  const originalFileHosts = useMemo(
-    () => config.hosts.filter((h) => h.source !== "env").map(({ name, host }) => ({ name, host })),
-    [config.hosts],
-  );
+	const updateMutation = useUpdateDockerHosts();
+	const testMutation = useTestDockerHost();
 
-  useEffect(() => {
-    setFileHosts(
-      config.hosts
-        .filter((h) => h.source !== "env")
-        .map(({ name, host }) => ({ name, host })),
-    );
-    setEditingIndex(null);
-    setEditingHost({ name: "", host: "" });
-    setIsAdding(false);
-    setNewHost({ name: "", host: "" });
-    setTestResults({});
-    setTestingKeys(new Set());
-  }, [config.hosts]);
+	const hasChanges =
+		fileHosts.length !== originalFileHosts.length ||
+		fileHosts.some(
+			(h, i) =>
+				h.name !== originalFileHosts[i]?.name ||
+				h.host !== originalFileHosts[i]?.host,
+		);
 
-  const hasChanges = fileHosts.length !== originalFileHosts.length ||
-    fileHosts.some((h, i) => h.name !== originalFileHosts[i]?.name || h.host !== originalFileHosts[i]?.host);
+	function handleSave() {
+		updateMutation.mutate(
+			{ hosts: fileHosts, revision: config.revision },
+			showResultToast,
+		);
+	}
 
-  function handleSave() {
-    updateMutation.mutate(
-      fileHosts.map(({ name, host }) => ({ name, host })),
-      {
-        onSuccess: (msg) => toast.success(msg),
-        onError: (err) => toast.error(err.message),
-      },
-    );
-  }
+	function handleRemove(index: number) {
+		setFileHosts((prev) => prev.filter((_, i) => i !== index));
+		setTestResults({});
+	}
 
-  function handleRemove(index: number) {
-    setFileHosts((prev) => prev.filter((_, i) => i !== index));
-    setTestResults({});
-  }
+	function handleStartEdit(index: number) {
+		setEditingIndex(index);
+		setEditingHost({ ...fileHosts[index] });
+	}
 
-  function handleStartEdit(index: number) {
-    setEditingIndex(index);
-    setEditingHost({ ...fileHosts[index] });
-  }
+	function handleCancelEdit() {
+		setEditingIndex(null);
+		setEditingHost(EMPTY_HOST);
+	}
 
-  function handleCancelEdit() {
-    setEditingIndex(null);
-    setEditingHost({ name: "", host: "" });
-  }
+	function handleSaveEdit() {
+		if (editingIndex === null) return;
+		if (!editingHost.name.trim() || !editingHost.host.trim()) {
+			toast.error("Name and host are required");
+			return;
+		}
+		const trimmedName = editingHost.name.trim();
+		if (envHosts.some((h) => h.name === trimmedName)) {
+			toast.error(
+				`Host name "${trimmedName}" is defined via environment variable`,
+			);
+			return;
+		}
+		if (
+			fileHosts.some((h, i) => i !== editingIndex && h.name === trimmedName)
+		) {
+			toast.error(`Host name "${trimmedName}" already exists`);
+			return;
+		}
+		const next = [...fileHosts];
+		next[editingIndex] = { ...editingHost };
+		setFileHosts(next);
+		setEditingIndex(null);
+		setEditingHost(EMPTY_HOST);
+		setTestResults({});
+	}
 
-  function handleSaveEdit() {
-    if (editingIndex === null) return;
-    if (!editingHost.name.trim() || !editingHost.host.trim()) {
-      toast.error("Name and host are required");
-      return;
-    }
-    const trimmedName = editingHost.name.trim();
-    const trimmedHost = editingHost.host.trim();
-    if (envHosts.some((h) => h.name === trimmedName)) {
-      toast.error(`Host name "${trimmedName}" is defined via environment variable`);
-      return;
-    }
-    if (fileHosts.some((h, i) => i !== editingIndex && h.name === trimmedName)) {
-      toast.error(`Host name "${trimmedName}" already exists`);
-      return;
-    }
-    const next = [...fileHosts];
-    next[editingIndex] = { name: trimmedName, host: trimmedHost };
-    setFileHosts(next);
-    setEditingIndex(null);
-    setEditingHost({ name: "", host: "" });
-    setTestResults({});
-  }
+	function handleAddHost() {
+		if (!newHost.name.trim() || !newHost.host.trim()) {
+			toast.error("Name and host are required");
+			return;
+		}
+		const trimmedName = newHost.name.trim();
+		if (envHosts.some((h) => h.name === trimmedName)) {
+			toast.error(
+				`Host name "${trimmedName}" is already defined via environment variable`,
+			);
+			return;
+		}
+		if (fileHosts.some((h) => h.name === trimmedName)) {
+			toast.error(`Host name "${trimmedName}" already exists`);
+			return;
+		}
+		setFileHosts([
+			...fileHosts,
+			{ name: trimmedName, host: newHost.host.trim() },
+		]);
+		setNewHost(EMPTY_HOST);
+		setIsAdding(false);
+		setTestResults({});
+	}
 
-  function handleAddHost() {
-    if (!newHost.name.trim() || !newHost.host.trim()) {
-      toast.error("Name and host are required");
-      return;
-    }
-    const trimmedName = newHost.name.trim();
-    if (envHosts.some((h) => h.name === trimmedName)) {
-      toast.error(`Host name "${trimmedName}" is already defined via environment variable`);
-      return;
-    }
-    if (fileHosts.some((h) => h.name === trimmedName)) {
-      toast.error(`Host name "${trimmedName}" already exists`);
-      return;
-    }
-    setFileHosts([...fileHosts, { name: trimmedName, host: newHost.host.trim() }]);
-    setNewHost({ name: "", host: "" });
-    setIsAdding(false);
-    setTestResults({});
-  }
+	function handleTest(key: string, name: string, hostUrl: string) {
+		setTestingKey(key);
+		setTestResults((prev) => {
+			const next = { ...prev };
+			delete next[key];
+			return next;
+		});
+		testMutation.mutate(
+			{ name, host: hostUrl },
+			{
+				onSuccess: (result) => {
+					const engineLabel =
+						result.engine && result.engineVersion
+							? `${result.engine} ${result.engineVersion}`
+							: `Docker ${result.dockerVersion ?? ""}`;
+					setTestResults((prev) => ({
+						...prev,
+						[key]: {
+							success: result.success,
+							message: result.success
+								? `Connected (${engineLabel})`
+								: result.message,
+						},
+					}));
+					setTestingKey(null);
+				},
+				onError: (err) => {
+					setTestResults((prev) => ({
+						...prev,
+						[key]: { success: false, message: err.message },
+					}));
+					setTestingKey(null);
+				},
+			},
+		);
+	}
 
-  function handleTest(key: string, hostUrl: string) {
-    setTestingKeys((prev) => {
-      const next = new Set(prev);
-      next.add(key);
-      return next;
-    });
-    setTestResults((prev) => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    testMutation.mutate(
-      { name: key, host: hostUrl },
-      {
-        onSuccess: (result) => {
-          setTestResults((prev) => ({
-            ...prev,
-            [key]: {
-              success: result.success,
-              message: result.success
-                ? `Connected (Docker ${result.dockerVersion ?? ""})`
-                : result.message,
-            },
-          }));
-          setTestingKeys((prev) => {
-            const next = new Set(prev);
-            next.delete(key);
-            return next;
-          });
-        },
-        onError: (err) => {
-          setTestResults((prev) => ({
-            ...prev,
-            [key]: { success: false, message: err.message },
-          }));
-          setTestingKeys((prev) => {
-            const next = new Set(prev);
-            next.delete(key);
-            return next;
-          });
-        },
-      },
-    );
-  }
+	function renderRow(
+		h: { name: string; host: string },
+		isEnvRow: boolean,
+		fileIndex?: number,
+	) {
+		const testKey = `${isEnvRow ? "env" : "file"}-${h.name}`;
+		const isEditing = !isEnvRow && editingIndex === fileIndex;
 
-  function renderRow(
-    h: { name: string; host: string },
-    isEnvRow: boolean,
-    fileIndex?: number,
-  ) {
-    const testKey = `${isEnvRow ? "env" : "file"}-${h.name}`;
-    const isEditing = !isEnvRow && editingIndex === fileIndex;
+		if (isEditing && fileIndex !== undefined) {
+			return (
+				<tr key={testKey}>
+					<Td>
+						<Input
+							aria-label="Host name"
+							value={editingHost.name}
+							onChange={(e) =>
+								setEditingHost((prev) => ({ ...prev, name: e.target.value }))
+							}
+							className="h-8"
+						/>
+					</Td>
+					<Td>
+						<Input
+							aria-label="Host address"
+							value={editingHost.host}
+							onChange={(e) =>
+								setEditingHost((prev) => ({ ...prev, host: e.target.value }))
+							}
+							className="h-8"
+							placeholder="unix:///var/run/docker.sock"
+						/>
+					</Td>
+					<Td />
+					<Td className="text-right">
+						<div className="flex items-center justify-end gap-1">
+							<Button variant="ghost" size="sm" onClick={handleSaveEdit}>
+								Done
+							</Button>
+							<Button variant="ghost" size="sm" onClick={handleCancelEdit}>
+								Cancel
+							</Button>
+						</div>
+					</Td>
+				</tr>
+			);
+		}
 
-    if (isEditing && fileIndex !== undefined) {
-      return (
-        <TableRow key={testKey}>
-          <TableCell>
-            <Input
-              value={editingHost.name}
-              onChange={(e) =>
-                setEditingHost((prev) => ({ ...prev, name: e.target.value }))
-              }
-              className="h-8"
-            />
-          </TableCell>
-          <TableCell>
-            <Input
-              value={editingHost.host}
-              onChange={(e) =>
-                setEditingHost((prev) => ({ ...prev, host: e.target.value }))
-              }
-              className="h-8"
-              placeholder="unix:///var/run/docker.sock"
-            />
-          </TableCell>
-          <TableCell />
-          <TableCell className="text-right">
-            <div className="flex items-center justify-end gap-1">
-              <Button variant="ghost" size="sm" onClick={handleSaveEdit}>
-                Done
-              </Button>
-              <Button variant="ghost" size="sm" onClick={handleCancelEdit}>
-                Cancel
-              </Button>
-            </div>
-          </TableCell>
-        </TableRow>
-      );
-    }
+		return (
+			<tr key={testKey}>
+				<Td className="font-medium">
+					<div className="flex flex-wrap items-center gap-2">
+						<TruncatedValue value={h.name} className="max-w-40" />
+						{isEnvRow && <EnvBadge />}
+					</div>
+				</Td>
+				<Td className="font-mono text-muted-foreground">
+					<TruncatedValue value={h.host} className="max-w-64" />
+				</Td>
+				<Td>
+					{testResults[testKey] && (
+						<Outcome ok={testResults[testKey].success}>
+							{testResults[testKey].message}
+						</Outcome>
+					)}
+				</Td>
+				<Td className="text-right">
+					<div className="flex items-center justify-end gap-1">
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={testingKey === testKey}
+							onClick={() => handleTest(testKey, h.name, h.host)}
+						>
+							{testingKey === testKey ? <Spinner className="size-3" /> : "Test"}
+						</Button>
+						{!isEnvRow && fileIndex !== undefined && (
+							<>
+								<Button
+									variant="ghost"
+									size="sm"
+									disabled={editingIndex !== null}
+									onClick={() => handleStartEdit(fileIndex)}
+								>
+									Edit
+								</Button>
+								<Button
+									variant="ghost"
+									size="sm"
+									disabled={editingIndex !== null}
+									onClick={() => handleRemove(fileIndex)}
+									className="text-destructive hover:text-destructive"
+								>
+									Remove
+								</Button>
+							</>
+						)}
+					</div>
+				</Td>
+			</tr>
+		);
+	}
 
-    return (
-      <TableRow key={testKey}>
-        <TableCell className="font-medium">
-          <div className="flex items-center gap-2">
-            {h.name}
-            {isEnvRow && <EnvBadge />}
-          </div>
-        </TableCell>
-        <TableCell className="font-mono text-xs text-muted-foreground">
-          {h.host}
-        </TableCell>
-        <TableCell>
-          {testResults[testKey] && (
-            <span
-              className={`text-xs ${testResults[testKey].success ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}
-            >
-              {testResults[testKey].message}
-            </span>
-          )}
-        </TableCell>
-        <TableCell className="text-right">
-          <div className="flex items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={testingKeys.has(testKey)}
-              onClick={() => handleTest(testKey, h.host)}
-            >
-              {testingKeys.has(testKey) ? <Spinner className="size-3" /> : "Test"}
-            </Button>
-            {!isEnvRow && fileIndex !== undefined && (
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={editingIndex !== null}
-                  onClick={() => handleStartEdit(fileIndex)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={editingIndex !== null}
-                  onClick={() => handleRemove(fileIndex)}
-                  className="text-destructive hover:text-destructive"
-                >
-                  Remove
-                </Button>
-              </>
-            )}
-          </div>
-        </TableCell>
-      </TableRow>
-    );
-  }
+	const allHosts = [
+		...envHosts.map((h) => ({ ...h, isEnv: true as const })),
+		...fileHosts.map((h, i) => ({
+			...h,
+			source: "file" as const,
+			isEnv: false as const,
+			fileIndex: i,
+		})),
+	];
 
-  const allHosts = [
-    ...envHosts.map((h) => ({ ...h, isEnv: true as const })),
-    ...fileHosts.map((h, i) => ({ ...h, source: "file" as const, isEnv: false as const, fileIndex: i })),
-  ];
+	return (
+		<SettingsSection
+			title="Docker hosts"
+			description="The Docker or Podman sockets and remote engines VPS Monitor reads from."
+		>
+			<div className="space-y-4">
+				{allHosts.length > 0 && (
+					<SettingsTable>
+						<THead>
+							<Th>Name</Th>
+							<Th>Host</Th>
+							<Th>Status</Th>
+							<Th className="text-right">
+								<span className="sr-only">Actions</span>
+							</Th>
+						</THead>
+						<TBody>
+							{allHosts.map((h) =>
+								renderRow(h, h.isEnv, h.isEnv ? undefined : h.fileIndex),
+							)}
+						</TBody>
+					</SettingsTable>
+				)}
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Docker Hosts</CardTitle>
-        <CardDescription>
-          Configure which Docker daemon sockets or remote hosts to connect to.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {allHosts.length > 0 && (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Host</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {allHosts.map((h) =>
-                renderRow(
-                  { name: h.name, host: h.host },
-                  h.isEnv,
-                  h.isEnv ? undefined : h.fileIndex,
-                ),
-              )}
-            </TableBody>
-          </Table>
-        )}
+				{allHosts.length === 0 && !isAdding && (
+					<Note>No Docker hosts configured.</Note>
+				)}
 
-        {allHosts.length === 0 && !isAdding && (
-          <p className="text-sm text-muted-foreground">
-            No Docker hosts configured.
-          </p>
-        )}
+				{isAdding && (
+					<Well>
+						<div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+							<Field id="new-docker-name" label="Name">
+								<Input
+									id="new-docker-name"
+									name="name"
+									value={newHost.name}
+									onChange={(e) =>
+										setNewHost((prev) => ({ ...prev, name: e.target.value }))
+									}
+									placeholder="my-server"
+									className="h-8"
+								/>
+							</Field>
+							<Field id="new-docker-host" label="Host">
+								<Input
+									id="new-docker-host"
+									name="host"
+									value={newHost.host}
+									onChange={(e) =>
+										setNewHost((prev) => ({ ...prev, host: e.target.value }))
+									}
+									placeholder="ssh://root@10.0.0.1"
+									className="h-8"
+								/>
+							</Field>
+						</div>
+						<div className="mt-3 flex gap-1">
+							<Button size="sm" variant="outline" onClick={handleAddHost}>
+								Add
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => {
+									setIsAdding(false);
+									setNewHost(EMPTY_HOST);
+								}}
+							>
+								Cancel
+							</Button>
+						</div>
+					</Well>
+				)}
 
-        {isAdding && (
-          <div className="flex items-end gap-3 border rounded-md p-3">
-            <div className="space-y-1.5 flex-1">
-              <Label htmlFor="new-docker-name">Name</Label>
-              <Input
-                id="new-docker-name"
-                value={newHost.name}
-                onChange={(e) =>
-                  setNewHost((prev) => ({ ...prev, name: e.target.value }))
-                }
-                placeholder="my-server"
-                className="h-8"
-              />
-            </div>
-            <div className="space-y-1.5 flex-[2]">
-              <Label htmlFor="new-docker-host">Host</Label>
-              <Input
-                id="new-docker-host"
-                value={newHost.host}
-                onChange={(e) =>
-                  setNewHost((prev) => ({ ...prev, host: e.target.value }))
-                }
-                placeholder="ssh://root@10.0.0.1"
-                className="h-8"
-              />
-            </div>
-            <div className="flex gap-1">
-              <Button size="sm" onClick={handleAddHost}>
-                Add
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setIsAdding(false);
-                  setNewHost({ name: "", host: "" });
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          {!isAdding && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setIsAdding(true)}
-            >
-              Add host
-            </Button>
-          )}
-          {hasChanges && (
-            <Button
-              size="sm"
-              disabled={updateMutation.isPending}
-              onClick={handleSave}
-            >
-              {updateMutation.isPending ? (
-                <>
-                  <Spinner className="size-3" />
-                  Saving...
-                </>
-              ) : (
-                "Save changes"
-              )}
-            </Button>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
+				<div className="flex items-center gap-2">
+					{!isAdding && (
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => setIsAdding(true)}
+						>
+							Add host
+						</Button>
+					)}
+					{hasChanges && (
+						<SaveButton
+							isPending={updateMutation.isPending}
+							onClick={handleSave}
+						/>
+					)}
+				</div>
+			</div>
+		</SettingsSection>
+	);
 }

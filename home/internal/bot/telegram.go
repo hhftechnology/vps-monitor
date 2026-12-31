@@ -303,6 +303,12 @@ func isConfigured(cfg config.BotConfig) bool {
 }
 
 func sanitizeError(err error, token string) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
 	if err == nil || token == "" {
 		return err
 	}

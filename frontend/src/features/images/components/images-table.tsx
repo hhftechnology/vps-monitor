@@ -10,7 +10,7 @@ import {
   ShieldCheckIcon,
   Trash2Icon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 
 import { BulkScanDialog } from "@/features/scanner/components/bulk-scan-dialog";
 import { SBOMDialog } from "@/features/scanner/components/sbom-dialog";
@@ -221,6 +221,9 @@ export function ImagesTable() {
           </div>
         </CardHeader>
         <CardContent>
+          {data?.hostErrors?.map(({host, message}) => (
+            <p role="status" className="mb-3 text-feedback-warning-foreground" key={host}>{host}: {message}</p>
+          ))}
           {filteredImages.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
               {searchText ? "No images match your search" : "No images found"}

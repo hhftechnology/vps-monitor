@@ -19,7 +19,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useContainerStats } from "@/features/containers/hooks/use-container-stats";
+import { useContainerStats } from "@/features/containers/hooks/use-container-stream";
 import type { ContainerInfo } from "@/features/containers/types";
 
 interface ContainerStatsCardProps {

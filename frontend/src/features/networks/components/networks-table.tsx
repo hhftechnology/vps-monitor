@@ -110,6 +110,9 @@ export function NetworksTable() {
           </div>
         </CardHeader>
         <CardContent>
+          {data?.hostErrors?.map(({host, message}) => (
+            <p role="status" className="mb-3 text-feedback-warning-foreground" key={host}>{host}: {message}</p>
+          ))}
           {filteredNetworks.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
               {searchText
@@ -133,6 +136,7 @@ export function NetworksTable() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">{network.name}</span>
+                        <span className="text-content-subtle">{network.subnets?.join(", ")}</span>
                         {network.internal ? (
                           <Tooltip>
                             <TooltipTrigger>

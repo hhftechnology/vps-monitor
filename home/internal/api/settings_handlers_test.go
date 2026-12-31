@@ -1,30 +1,19 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
-	"github.com/hhftechnology/vps-monitor/internal/auth"
 	"github.com/hhftechnology/vps-monitor/internal/config"
-	"github.com/hhftechnology/vps-monitor/internal/coolify"
+
 	"github.com/hhftechnology/vps-monitor/internal/services"
 )
-
-type fakeCoolifySyncer struct {
-	called bool
-	err    error
-}
-
-func (f *fakeCoolifySyncer) SyncEnvVars(ctx context.Context, resource *coolify.ResourceInfo, envVars map[string]string) error {
-	f.called = true
-	return f.err
-}
 
 func TestSettingsErrorStatusEnvironmentConfigured(t *testing.T) {
 	err := fmt.Errorf("update rejected: %w", config.ErrEnvironmentConfigured)
@@ -39,111 +28,40 @@ func TestSettingsErrorStatusDefault(t *testing.T) {
 	}
 }
 
-func TestApplyCoolifyEnvSyncSkipsDatabaseResources(t *testing.T) {
-	syncer := &fakeCoolifySyncer{}
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", syncer, &coolify.ResourceInfo{
-		Type: coolify.ResourceTypeDatabase,
-		UUID: "resource-1",
-	}, map[string]string{"KEY": "VALUE"}, response)
-
-	if syncer.called {
-		t.Fatalf("expected SyncEnvVars not to be called for database resources")
-	}
-	if got, ok := response["coolify_synced"].(bool); !ok || got {
-		t.Fatalf("expected coolify_synced=false, got %#v", response["coolify_synced"])
-	}
-	if got, ok := response["coolify_error"].(string); !ok || got != "sync not supported for database resources" {
-		t.Fatalf("unexpected coolify_error: %#v", response["coolify_error"])
-	}
-}
-
-func TestApplyCoolifyEnvSyncPropagatesSyncErrors(t *testing.T) {
-	syncer := &fakeCoolifySyncer{err: errors.New("upstream failed")}
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", syncer, &coolify.ResourceInfo{
-		Type: coolify.ResourceTypeApplication,
-		UUID: "resource-1",
-	}, map[string]string{"KEY": "VALUE"}, response)
-
-	if !syncer.called {
-		t.Fatalf("expected SyncEnvVars to be called")
-	}
-	if got, ok := response["coolify_synced"].(bool); !ok || got {
-		t.Fatalf("expected coolify_synced=false, got %#v", response["coolify_synced"])
-	}
-	if got, ok := response["coolify_error"].(string); !ok || got != "upstream failed" {
-		t.Fatalf("unexpected coolify_error: %#v", response["coolify_error"])
+func TestManagedEnvironmentSync(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		labels         map[string]string
+		connected      bool
+		upstreamStatus int
+		wantStatus     int
+		wantWrites     int
+	}{
+		{"database", coolifyLabels("database"), true, 200, 409, 0},
+		{"missing client", coolifyLabels("application"), false, 200, 409, 0},
+		{"missing resource", map[string]string{"coolify.managed": "true", "coolify.type": "application"}, true, 200, 409, 0},
+		{"upstream failure", coolifyLabels("application"), true, 500, 502, 1},
+		{"application", coolifyLabels("application"), true, 200, 200, 1},
+		{"service", coolifyLabels("service"), true, 200, 200, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var writes atomic.Int32
+			router, mutations := envTestRouter(t, tc.labels, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					_, _ = w.Write([]byte("[]"))
+					return
+				}
+				writes.Add(1)
+				w.WriteHeader(tc.upstreamStatus)
+				_, _ = w.Write([]byte("{}"))
+			}, tc.connected)
+			rec := envRequest(router, http.MethodPut, "", `{"changes":[{"key":"KEY","value":"VALUE"}]}`)
+			if rec.Code != tc.wantStatus || int(writes.Load()) != tc.wantWrites || *mutations != 0 {
+				t.Fatalf("status %d, writes %d, runtime mutations %d, response %s", rec.Code, writes.Load(), *mutations, rec.Body.String())
+			}
+		})
 	}
 }
-
-func TestApplyCoolifyEnvSyncSucceeds(t *testing.T) {
-	syncer := &fakeCoolifySyncer{}
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", syncer, &coolify.ResourceInfo{
-		Type: coolify.ResourceTypeApplication,
-		UUID: "resource-1",
-	}, map[string]string{"KEY": "VALUE"}, response)
-
-	if !syncer.called {
-		t.Fatalf("expected SyncEnvVars to be called")
-	}
-	if got, ok := response["coolify_synced"].(bool); !ok || !got {
-		t.Fatalf("expected coolify_synced=true, got %#v", response["coolify_synced"])
-	}
-	if _, hasError := response["coolify_error"]; hasError {
-		t.Fatalf("expected no coolify_error key on success, got %#v", response["coolify_error"])
-	}
-}
-
-func TestApplyCoolifyEnvSyncNilSyncer(t *testing.T) {
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", nil, &coolify.ResourceInfo{
-		Type: coolify.ResourceTypeApplication,
-		UUID: "resource-1",
-	}, map[string]string{"KEY": "VALUE"}, response)
-
-	if len(response) != 0 {
-		t.Fatalf("expected empty response when syncer is nil, got %#v", response)
-	}
-}
-
-func TestApplyCoolifyEnvSyncNilResource(t *testing.T) {
-	syncer := &fakeCoolifySyncer{}
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", syncer, nil,
-		map[string]string{"KEY": "VALUE"}, response)
-
-	if syncer.called {
-		t.Fatalf("expected SyncEnvVars not to be called when resource is nil")
-	}
-	if len(response) != 0 {
-		t.Fatalf("expected empty response when resource is nil, got %#v", response)
-	}
-}
-
-func TestApplyCoolifyEnvSyncServiceResourceType(t *testing.T) {
-	syncer := &fakeCoolifySyncer{}
-	response := map[string]any{}
-
-	applyCoolifyEnvSync(context.Background(), "host-a", syncer, &coolify.ResourceInfo{
-		Type: coolify.ResourceTypeService,
-		UUID: "resource-1",
-	}, map[string]string{"KEY": "VALUE"}, response)
-
-	if !syncer.called {
-		t.Fatalf("expected SyncEnvVars to be called for service resources")
-	}
-	if got, ok := response["coolify_synced"].(bool); !ok || !got {
-		t.Fatalf("expected coolify_synced=true for service resource, got %#v", response["coolify_synced"])
-	}
-}
-
 func TestSettingsErrorStatusDirectErrEnvironmentConfigured(t *testing.T) {
 	if got := settingsErrorStatus(config.ErrEnvironmentConfigured); got != http.StatusConflict {
 		t.Fatalf("expected %d for direct ErrEnvironmentConfigured, got %d", http.StatusConflict, got)
@@ -154,7 +72,7 @@ func TestUpdateBotRejectsIncompleteDiscordConfig(t *testing.T) {
 	manager := newTestSettingsManager(t)
 	router := &APIRouter{
 		manager:  manager,
-		registry: services.NewRegistry(nil, nil, nil, manager.Config(), nil),
+		registry: services.NewRegistry(nil, nil, nil, manager.Config()),
 	}
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/bot", strings.NewReader(`{
@@ -182,7 +100,7 @@ func TestUpdateBotPreservesMaskedDiscordToken(t *testing.T) {
 	manager := newTestSettingsManager(t)
 	router := &APIRouter{
 		manager:  manager,
-		registry: services.NewRegistry(nil, nil, nil, manager.Config(), nil),
+		registry: services.NewRegistry(nil, nil, nil, manager.Config()),
 	}
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/bot", strings.NewReader(`{
@@ -250,7 +168,7 @@ func TestGetSettingsMasksDiscordToken(t *testing.T) {
 
 	router := &APIRouter{
 		manager:  manager,
-		registry: services.NewRegistry(nil, nil, nil, manager.Config(), nil),
+		registry: services.NewRegistry(nil, nil, nil, manager.Config()),
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/settings", nil)
 	rec := httptest.NewRecorder()
@@ -287,7 +205,7 @@ func TestUpdateBotRejectsMaskedTelegramTokenWithoutStoredToken(t *testing.T) {
 	manager := newTestSettingsManager(t)
 	router := &APIRouter{
 		manager:  manager,
-		registry: services.NewRegistry(nil, nil, nil, manager.Config(), nil),
+		registry: services.NewRegistry(nil, nil, nil, manager.Config()),
 	}
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/bot", strings.NewReader(`{
@@ -308,7 +226,7 @@ func TestTestBotRejectsMaskedTelegramTokenWithoutStoredToken(t *testing.T) {
 	manager := newTestSettingsManager(t)
 	router := &APIRouter{
 		manager:  manager,
-		registry: services.NewRegistry(nil, nil, nil, manager.Config(), nil),
+		registry: services.NewRegistry(nil, nil, nil, manager.Config()),
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/settings/test/bot", strings.NewReader(`{
@@ -325,11 +243,25 @@ func TestTestBotRejectsMaskedTelegramTokenWithoutStoredToken(t *testing.T) {
 
 func TestSettingsMutationRoutesRespectReadOnlyMode(t *testing.T) {
 	manager := newTestSettingsManager(t)
-	registry := services.NewRegistry(nil, nil, auth.NewDisabledService(), &config.Config{
+	registry := services.NewRegistry(nil, nil, nil, &config.Config{
 		ReadOnly: true,
 		Bot:      config.BotConfig{Mode: config.BotModePolling},
-	}, nil)
-	router := NewRouter(registry, manager, nil)
+	})
+	router := NewRouter(registry, manager, nil, nil, nil, nil, nil, "test")
+
+	for _, route := range []string{
+		"/api/v1/settings/api-tokens",
+		"/api/v1/settings/users",
+		"/api/v1/alerts/rules",
+		"/api/v1/alerts/channels",
+		"/api/v1/alerts/silences",
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("expected read-only denial for %s, got %d", route, rec.Code)
+		}
+	}
 
 	for _, route := range []string{
 		"/api/v1/settings/docker-hosts",
@@ -361,4 +293,33 @@ func newTestSettingsManager(t *testing.T) *config.Manager {
 	t.Setenv("BOT_DISCORD_GUILD_ID", "")
 	t.Setenv("BOT_DISCORD_ALLOWED_CHANNEL_ID", "")
 	return config.NewManager()
+}
+
+func TestCoolifyMaskedTokenRemainsBoundToSavedAddress(t *testing.T) {
+	manager := newTestSettingsManager(t)
+	const saved = "https://192.0.2.10"
+	if err := manager.UpdateCoolifyHosts([]config.CoolifyHostConfig{{HostName: "local", APIURL: saved, APIToken: "fixture"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	router := &APIRouter{manager: manager}
+	for _, host := range []string{"https://192.0.2.11", saved + "/other"} {
+		entry := fmt.Sprintf(`{"hostName":"local","apiURL":%q,"apiToken":%q}`, host, secretMask)
+		for _, tc := range []struct {
+			handler http.HandlerFunc
+			method  string
+			payload string
+		}{
+			{router.UpdateCoolifyHosts, http.MethodPut, `{"hosts":[` + entry + `]}`},
+			{router.TestCoolifyHost, http.MethodPost, entry},
+		} {
+			rec := httptest.NewRecorder()
+			tc.handler(rec, httptest.NewRequest(tc.method, "/", strings.NewReader(tc.payload)))
+			if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "fixture") {
+				t.Fatalf("unexpected %s response for changed address: %d", tc.method, rec.Code)
+			}
+		}
+	}
+	if got := manager.Config().CoolifyHosts[0].APIURL; got != saved {
+		t.Fatal("invalid update changed stored address")
+	}
 }

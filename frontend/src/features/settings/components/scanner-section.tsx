@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 import isEqual from "fast-deep-equal";
 
 import {
@@ -20,11 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
 interface ScannerSectionProps {
@@ -160,14 +157,9 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
                 setDraft({ ...draft, defaultScanner: value as ScannerConfig["defaultScanner"] })
               }
               disabled={busy}
-            >
-              <SelectTrigger id="default-scanner">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
+             id="default-scanner">
                 <SelectItem value="grype">Grype</SelectItem>
                 <SelectItem value="trivy">Trivy</SelectItem>
-              </SelectContent>
             </Select>
           </div>
           <div className="space-y-2">
@@ -247,17 +239,12 @@ export function ScannerSection({ disabled = false }: ScannerSectionProps) {
                   })
                 }
                 disabled={busy}
-              >
-                <SelectTrigger id="min-severity">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+               id="min-severity">
                   {severityOptions.map((severity) => (
                     <SelectItem key={severity} value={severity}>
                       {severity}
                     </SelectItem>
                   ))}
-                </SelectContent>
               </Select>
             </div>
           </div>

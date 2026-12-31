@@ -1,3 +1,4 @@
+import { Button as ActionButton } from "@/design-system/components/Button";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -22,11 +23,8 @@ import {
 import { Input } from "@/components/ui/input";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -186,18 +184,13 @@ export function SBOMHistoryPage() {
             setHostFilter(value === "all" ? "" : value);
             setParams((prev) => ({ ...prev, page: 1 }));
           }}
-        >
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="All hosts" />
-          </SelectTrigger>
-          <SelectContent>
+         className="w-[160px]" aria-label="All hosts" placeholder="All hosts">
             <SelectItem value="all">All hosts</SelectItem>
             {uniqueHosts.map((host) => (
               <SelectItem key={host} value={host}>
                 {host}
               </SelectItem>
             ))}
-          </SelectContent>
         </Select>
 
         <Select
@@ -206,15 +199,10 @@ export function SBOMHistoryPage() {
             setFormatFilter(value === "all" ? "" : (value as SBOMFormat));
             setParams((prev) => ({ ...prev, page: 1 }));
           }}
-        >
-          <SelectTrigger className="w-[180px]">
-            <SelectValue placeholder="All formats" />
-          </SelectTrigger>
-          <SelectContent>
+         className="w-[180px]" aria-label="All formats" placeholder="All formats">
             <SelectItem value="all">All formats</SelectItem>
             <SelectItem value="spdx-json">SPDX JSON</SelectItem>
             <SelectItem value="cyclonedx-json">CycloneDX JSON</SelectItem>
-          </SelectContent>
         </Select>
 
         {hasFilters && (
@@ -233,24 +221,24 @@ export function SBOMHistoryPage() {
               <TableHead>Host</TableHead>
               <TableHead>Format</TableHead>
               <TableHead aria-sort={getAriaSort(params, "component_count")}>
-                <button
+                <ActionButton appearance="ghost"
                   type="button"
                   className="inline-flex items-center gap-1 font-medium"
                   onClick={() => toggleSort(setParams, "component_count")}
                 >
                   Components
                   {params.sort_by === "component_count" && (params.sort_dir === "desc" ? "\u2193" : "\u2191")}
-                </button>
+                </ActionButton>
               </TableHead>
               <TableHead aria-sort={getAriaSort(params, "completed_at")}>
-                <button
+                <ActionButton appearance="ghost"
                   type="button"
                   className="inline-flex items-center gap-1 font-medium"
                   onClick={() => toggleSort(setParams, "completed_at")}
                 >
                   Date
                   {params.sort_by === "completed_at" && (params.sort_dir === "desc" ? "\u2193" : "\u2191")}
-                </button>
+                </ActionButton>
               </TableHead>
               <TableHead>Duration</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -273,13 +261,13 @@ export function SBOMHistoryPage() {
               historyData.results.map((result) => (
                 <TableRow key={result.id}>
                   <TableCell className="font-mono text-sm max-w-[250px] truncate">
-                    <button
+                    <ActionButton appearance="ghost"
                       type="button"
                       className="max-w-full truncate text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       onClick={() => setSelectedSBOMId(result.id)}
                     >
                       {result.image_ref}
-                    </button>
+                    </ActionButton>
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline">{result.host}</Badge>

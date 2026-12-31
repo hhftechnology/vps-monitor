@@ -1,0 +1,103 @@
+@import "./design-system/styles/theme.css";
+@import "./brand.css";
+
+@layer base {
+  :root {
+    --header-height: calc(32px + 0.75rem + max(1.25rem, env(safe-area-inset-top, 0px)));
+    --bottom-nav-height: calc(48px + 1.25rem + env(safe-area-inset-bottom, 0px));
+    --active-bottom-nav-height: var(--bottom-nav-height);
+    --terminal-bg: var(--surface-canvas);
+    --terminal-fg: var(--content-primary);
+    --terminal-cursor: var(--content-emphasized);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  button:focus-visible {
+    outline: 2px solid var(--focus-focus-outer-border);
+    outline-offset: 2px;
+  }
+
+  * {
+    @apply border-surface-border;
+  }
+
+  body {
+    @apply bg-surface-canvas text-content-primary font-sans;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  body.keyboard-is-open {
+    --active-bottom-nav-height: 0px;
+  }
+
+  body.keyboard-is-open .bottom-nav {
+    display: none !important;
+  }
+
+
+}
+
+@layer utilities {
+  .glass-panel {
+    @apply bg-surface-background-primary/80 backdrop-blur-md border border-surface-border/50;
+  }
+
+  .status-dot {
+    @apply w-2 h-2 rounded-full;
+  }
+
+  .status-running {
+    background-color: var(--feedback-success-highlight);
+  }
+
+  .status-stopped {
+    background-color: var(--feedback-danger-highlight);
+  }
+
+  .status-paused {
+    background-color: var(--feedback-warning-highlight);
+  }
+
+  .status-restarting {
+    background-color: var(--feedback-info-highlight);
+    animation: pulse 1.5s infinite;
+  }
+
+  .safe-area-top {
+    padding-top: max(1.25rem, env(safe-area-inset-top, 0px));
+  }
+
+  .safe-area-bottom {
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .content-top-offset {
+    padding-top: var(--header-height);
+  }
+
+  .content-bottom-offset {
+    padding-bottom: calc(var(--active-bottom-nav-height) + 1rem);
+  }
+
+  .app-main-shell {
+    min-height: calc(100vh - var(--header-height) - var(--active-bottom-nav-height));
+  }
+
+  .bar-fill {
+    width: var(--bar-width);
+  }
+
+  .chart-tooltip .recharts-default-tooltip {
+    background: var(--surface-background-primary) !important;
+    border: 1px solid var(--surface-border) !important;
+    border-radius: 8px !important;
+    font-size: 11px !important;
+  }
+}

@@ -13,13 +13,13 @@ import (
 
 // WebhookPayload is the JSON structure sent to webhooks
 type WebhookPayload struct {
-	Alert     models.Alert `json:"alert"`
+	Alert     models.ThresholdAlert `json:"alert"`
 	Timestamp int64        `json:"timestamp"`
 	Source    string       `json:"source"`
 }
 
 // SendWebhook sends an alert to the configured webhook URL
-func SendWebhook(ctx context.Context, url string, alert models.Alert) error {
+func SendWebhook(ctx context.Context, url string, alert models.ThresholdAlert) error {
 	if url == "" {
 		return nil // No webhook configured
 	}

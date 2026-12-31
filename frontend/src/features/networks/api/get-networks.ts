@@ -1,3 +1,4 @@
+import type { HostError } from "@/features/containers/types";
 import { authenticatedFetch } from "@/lib/api-client";
 import { API_BASE_URL } from "@/types/api";
 
@@ -6,6 +7,7 @@ import type { NetworkDetails, NetworkInfo } from "../types";
 const NETWORKS_ENDPOINT = `${API_BASE_URL}/api/v1/networks`;
 
 export interface GetNetworksResponse {
+  hostErrors: HostError[];
   networks: NetworkInfo[];
 }
 
@@ -29,7 +31,9 @@ export async function getNetworks(): Promise<GetNetworksResponse> {
     throw new Error("Unexpected response format");
   }
 
+  const errors = (data as { hostErrors?: HostError[] }).hostErrors;
   return {
+    hostErrors: Array.isArray(errors) ? errors : [],
     networks: networks as NetworkInfo[],
   };
 }

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@tanstack/react-router", () => ({ Link: ({children}: {children: React.ReactNode}) => <a href="/">{children}</a> }));
+
 import { ContainersTable } from "./containers-table";
 
 const baseContainer = {
@@ -23,7 +25,11 @@ describe("ContainersTable", () => {
     render(
       <ContainersTable
         error={null}
-        expandedGroups={[]}
+        sortKey="created" sortDirection="desc" onSortChange={vi.fn()}
+        hiddenColumns={new Set()} collapsedGroups={new Set()}
+        emptyMessage="Empty" hasActiveFilters={false} onClearFilters={vi.fn()}
+        pendingActions={new Map()} pendingComposeActions={new Map()}
+        statsMap={{}} statsHistory={{}} onComposeAction={vi.fn()} onPurgeHistory={vi.fn()}
         filteredContainers={[baseContainer]}
         groupBy="none"
         groupedItems={null}
@@ -33,7 +39,6 @@ describe("ContainersTable", () => {
         onDelete={vi.fn()}
         onRetry={vi.fn()}
         onRestart={vi.fn()}
-        onSelectAll={vi.fn()}
         onStart={vi.fn()}
         onStop={vi.fn()}
         onToggleGroup={vi.fn()}
@@ -41,9 +46,7 @@ describe("ContainersTable", () => {
         onViewLogs={vi.fn()}
         onViewStats={vi.fn()}
         pageItems={[baseContainer]}
-        pendingAction={null}
         selectedIds={[]}
-        statsInterval="1h"
       />,
     );
 
@@ -54,7 +57,11 @@ describe("ContainersTable", () => {
     render(
       <ContainersTable
         error={null}
-        expandedGroups={["project-alpha"]}
+        sortKey="created" sortDirection="desc" onSortChange={vi.fn()}
+        hiddenColumns={new Set()} collapsedGroups={new Set()}
+        emptyMessage="Empty" hasActiveFilters={false} onClearFilters={vi.fn()}
+        pendingActions={new Map()} pendingComposeActions={new Map()}
+        statsMap={{}} statsHistory={{}} onComposeAction={vi.fn()} onPurgeHistory={vi.fn()}
         filteredContainers={[baseContainer, { ...baseContainer, id: "container-2", names: ["/worker"] }]}
         groupBy="compose"
         groupedItems={[
@@ -69,7 +76,6 @@ describe("ContainersTable", () => {
         onDelete={vi.fn()}
         onRetry={vi.fn()}
         onRestart={vi.fn()}
-        onSelectAll={vi.fn()}
         onStart={vi.fn()}
         onStop={vi.fn()}
         onToggleGroup={vi.fn()}
@@ -77,13 +83,11 @@ describe("ContainersTable", () => {
         onViewLogs={vi.fn()}
         onViewStats={vi.fn()}
         pageItems={[baseContainer, { ...baseContainer, id: "container-2", names: ["/worker"] }]}
-        pendingAction={null}
         selectedIds={[]}
-        statsInterval="1h"
       />,
     );
 
-    expect(screen.getByRole("button", { name: /project-alpha/i }).textContent).toContain(
+    expect(screen.getByRole("button", { name: /^project-alpha/i }).textContent).toContain(
       "project-alpha · 2 containers",
     );
   });
@@ -98,7 +102,11 @@ describe("ContainersTable", () => {
     render(
       <ContainersTable
         error={null}
-        expandedGroups={[]}
+        sortKey="created" sortDirection="desc" onSortChange={vi.fn()}
+        hiddenColumns={new Set()} collapsedGroups={new Set()}
+        emptyMessage="Empty" hasActiveFilters={false} onClearFilters={vi.fn()}
+        pendingActions={new Map()} pendingComposeActions={new Map()}
+        statsMap={{}} statsHistory={{}} onComposeAction={vi.fn()} onPurgeHistory={vi.fn()}
         filteredContainers={[baseContainer]}
         groupBy="none"
         groupedItems={null}
@@ -108,7 +116,6 @@ describe("ContainersTable", () => {
         onDelete={vi.fn()}
         onRetry={vi.fn()}
         onRestart={vi.fn()}
-        onSelectAll={vi.fn()}
         onStart={vi.fn()}
         onStop={vi.fn()}
         onToggleGroup={vi.fn()}
@@ -116,9 +123,7 @@ describe("ContainersTable", () => {
         onViewLogs={vi.fn()}
         onViewStats={vi.fn()}
         pageItems={[baseContainer]}
-        pendingAction={null}
         selectedIds={[]}
-        statsInterval="1h"
       />,
     );
 

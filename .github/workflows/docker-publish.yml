@@ -1,157 +1,204 @@
-name: Docker Publish
+name: Verify and publish
 
 on:
   push:
+    branches: [dev]
+  pull_request:
     branches: [main, dev]
-    tags: ["v*"]
-    paths-ignore:
-      - Readme.md
-  workflow_dispatch:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-publish-${{ github.event.action == 'closed' && 'stable' || github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+  verify:
     outputs:
-      image_size_human: ${{ steps.image_size.outputs.size_human }}
+      tag: ${{ steps.version.outputs.tag }}
+    if: github.event.action != 'closed' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Calculate candidate version
+        id: version
+        run: python3 -B .github/scripts/release.py --plan
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '12.29.0'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: home/go.sum
+      - name: Release checks
+        run: |
+          python3 -B .github/scripts/test_release.py
+          docker compose config --quiet
+          git diff --check
+          test -s frontend/src/design-system/LICENSE
+          for app in frontend mobile; do
+            (cd "$app/src/design-system" && sha256sum --check --quiet SHA256SUMS)
+            test "$(node -p "require('./$app/package.json').author")" = HHFTECHNOLOGY
+          done
+          cmp frontend/src/design-system/UPSTREAM mobile/src/design-system/UPSTREAM
+          if git ls-files | grep -E '(^|/)(\.[^/]+/(state|skills|sessions)/|AGENTS\.md$|[^/]+\.rules$|graphify-out/|node_modules/|dist/|\.env$|[^/]+\.(jks|p12|keystore|apk|aab)$)'; then
+            exit 1
+          fi
+      - name: Validate web and mobile
+        run: |
+          for app in frontend mobile; do
+            (
+              cd "$app"
+              pnpm install --frozen-lockfile
+              if [[ "$app" == mobile ]]; then pnpm run build:mobile; else pnpm run build; fi
+              pnpm run lint
+              pnpm run typecheck
+              pnpm run test
+            )
+          done
+      - name: Check server and CLI
+        working-directory: home
+        run: |
+          cp -r ../frontend/dist internal/static/
+          go mod verify
+          go vet ./...
+          go test -race -timeout 15m ./...
+          CGO_ENABLED=0 go build -mod=readonly ./...
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+  native:
+    needs: verify
+    if: github.event.action != 'closed' || github.event.pull_request.merged
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-latest
+          - platform: ios
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: '12.29.0'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - name: Calculate native build number
+        if: needs.verify.outputs.tag
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: echo "MOBILE_BUILD_NUMBER=$((30000 + RUN_NUMBER))" >> "$GITHUB_ENV"
+      - name: Set native version metadata
+        if: needs.verify.outputs.tag
+        env:
+          VERIFIED_TAG: ${{ needs.verify.outputs.tag }}
+        run: python3 -B .github/scripts/release.py --mobile
+      - name: Prepare native project
+        working-directory: mobile
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:mobile
+          pnpm exec cap sync ${{ matrix.platform }}
+      - name: Build Android debug app
+        if: matrix.platform == 'android'
+        working-directory: mobile/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          bash gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Build iOS simulator app
+        if: matrix.platform == 'ios'
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
+  publish:
+    needs: [verify, native]
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+      (github.event.action == 'closed' && github.event.pull_request.merged &&
+       github.event.pull_request.base.ref == 'main' &&
+       github.event.pull_request.head.ref == 'dev' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.merge_commit_sha == github.sha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag approved merge
+        id: release
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_TAG: ${{ needs.verify.outputs.tag }}
+        run: python3 -B .github/scripts/release.py
+      # Build explicitly on the tag. A token-created tag does not trigger another workflow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.release.outputs.tag
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: home/go.sum
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Validate revision, CLI and both images
+        env:
+          VERSION: ${{ steps.release.outputs.version || format('dev-{0}', github.sha) }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash .github/scripts/build-cli.sh
+          for arch in amd64 arm64; do
+            docker buildx build --platform "linux/$arch" --load --provenance=false \
+              --build-arg "VERSION=$VERSION" --build-arg "REVISION=$GITHUB_SHA" \
+              -f home/Dockerfile -t "vps-monitor:check-$arch" .
+            bash .github/scripts/smoke.sh "vps-monitor:check-$arch" "$arch"
+          done
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           username: hhftechnology
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            hhftechnology/vps-monitor
-            ghcr.io/hhftechnology/vps-monitor
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./home/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Build image for size calculation (linux/amd64)
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
-        continue-on-error: true
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./home/Dockerfile
-          platforms: linux/amd64
-          push: false
-          load: true
-          tags: local/vps-monitor:size-${{ github.sha }}
-          cache-from: type=gha
-
-      - name: Calculate image size
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
-        id: image_size
-        continue-on-error: true
-        shell: bash
-        run: |
-          IMAGE_REF="local/vps-monitor:size-${{ github.sha }}"
-          SIZE_BYTES="$(docker image inspect "${IMAGE_REF}" --format='{{.Size}}' 2>/dev/null || true)"
-
-          if [ -n "${SIZE_BYTES}" ]; then
-            SIZE_HUMAN="$(numfmt --to=iec --suffix=B "${SIZE_BYTES}")"
-          else
-            SIZE_HUMAN=""
-          fi
-
-          if [ -n "${SIZE_HUMAN}" ]; then
-            echo "size_human=${SIZE_HUMAN}" >> "${GITHUB_OUTPUT}"
-          else
-            echo "Image size calculation skipped or failed"
-          fi
-
-  commit-readme-image-size:
-    runs-on: ubuntu-latest
-    needs: [build-and-push]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
-
-      - name: Update README image size
-        shell: bash
-        run: |
-          IMAGE_SIZE="${{ needs.build-and-push.outputs.image_size_human }}"
-
-          if [ -z "${IMAGE_SIZE}" ]; then
-            echo "No image size output available"
-            exit 0
-          fi
-
-          sed -i -E "s|(<!-- VPS_MONITOR_IMAGE_SIZE_START -->)[^<]*(<!-- VPS_MONITOR_IMAGE_SIZE_END -->)|\1${IMAGE_SIZE}\2|" Readme.md
-
-      - name: Commit README image size update
-        shell: bash
-        run: |
-          git fetch origin "${{ github.ref_name }}"
-          REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
-          if [ "${REMOTE_SHA}" != "${{ github.sha }}" ]; then
-            echo "Remote branch moved; refusing stale README push"
-            exit 0
-          fi
-
-          if git diff --quiet -- Readme.md; then
-            echo "README image size is already up to date"
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          cat > /tmp/readme-image-size-commit-message.txt <<'EOF'
-          Keep README image size in sync with published image
-
-          Automated branch-only documentation refresh after a successful image publish run.
-
-          Constraint: README updates must not block image publication
-          Confidence: high
-          Scope-risk: narrow
-          Directive: Keep the README marker name and workflow replacement pattern aligned
-          Tested: GitHub Actions branch-push README marker refresh
-          Not-tested: Protected branches that reject github-actions[bot] pushes
-          EOF
-
-          git add Readme.md
-          git commit -F /tmp/readme-image-size-commit-message.txt
-          git push origin HEAD:${{ github.ref_name }}
+          password: ${{ github.token }}
+      - name: Publish the verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: bash .github/scripts/publish.sh

@@ -2,87 +2,77 @@ package system
 
 import (
 	"encoding/json"
-	"strings"
+	"os"
 	"testing"
 )
 
-// TestHostInfoCPUFieldsExist verifies that HostInfo exposes the two new CPU
-// count fields added in this PR and that they are exported correctly.
-func TestHostInfoCPUFieldsExist(t *testing.T) {
-	info := HostInfo{
-		CPULogical:  4,
-		CPUPhysical: 2,
+// TestStatsJSONContract locks the wire field names the frontend depends on.
+func TestStatsJSONContract(t *testing.T) {
+	s := SystemStats{
+		HostInfo: HostInfo{
+			Hostname:        "box",
+			Platform:        "linux",
+			PlatformVersion: "12",
+			KernelVersion:   "6.1",
+			Arch:            "arm64",
+			Uptime:          3600,
+		},
+		Usage: Usage{
+			CPUPercent:    12.5,
+			MemoryPercent: 40.0,
+			MemoryTotal:   1000,
+			MemoryUsed:    400,
+		},
 	}
 
-	if info.CPULogical != 4 {
-		t.Fatalf("expected CPULogical=4, got %d", info.CPULogical)
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
 	}
-	if info.CPUPhysical != 2 {
-		t.Fatalf("expected CPUPhysical=2, got %d", info.CPUPhysical)
+
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+	if _, ok := got["hostInfo"]; !ok {
+		t.Error("missing hostInfo key")
+	}
+	if _, ok := got["usage"]; !ok {
+		t.Error("missing usage key")
+	}
+
+	var usage map[string]json.RawMessage
+	if err := json.Unmarshal(got["usage"], &usage); err != nil {
+		t.Fatalf("unmarshal usage error: %v", err)
+	}
+	for _, key := range []string{"cpuPercent", "memoryPercent", "memoryTotal", "memoryUsed", "diskPercent", "diskTotal", "diskUsed"} {
+		if _, ok := usage[key]; !ok {
+			t.Errorf("usage missing %q key", key)
+		}
 	}
 }
 
-// TestHostInfoCPULogicalAlwaysSerialised ensures CPULogical (no omitempty) is
-// present in JSON even when zero.
-func TestHostInfoCPULogicalAlwaysSerialised(t *testing.T) {
-	info := HostInfo{CPULogical: 0, CPUPhysical: 0}
-	data, err := json.Marshal(info)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
+// TestInitNoHostProc verifies Init leaves HOST_PROC untouched when /host/proc
+// is not mounted (the normal case outside a container). Skipped in the unlikely
+// event the test host actually has /host/proc.
+func TestInitNoHostProc(t *testing.T) {
+	if _, err := os.Stat("/host/proc"); err == nil {
+		t.Skip("/host/proc exists on this host; positive path not covered here")
 	}
-	jsonStr := string(data)
-	if !strings.Contains(jsonStr, `"cpuLogical"`) {
-		t.Fatalf("expected cpuLogical key in JSON even when zero, got: %s", jsonStr)
-	}
-}
 
-// TestHostInfoCPUPhysicalOmittedWhenZero ensures CPUPhysical (has omitempty)
-// is absent from JSON when its value is zero.
-func TestHostInfoCPUPhysicalOmittedWhenZero(t *testing.T) {
-	info := HostInfo{CPULogical: 2, CPUPhysical: 0}
-	data, err := json.Marshal(info)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	jsonStr := string(data)
-	if strings.Contains(jsonStr, `"cpuPhysical"`) {
-		t.Fatalf("expected cpuPhysical to be omitted when zero (omitempty), got: %s", jsonStr)
-	}
-}
+	orig, had := os.LookupEnv("HOST_PROC")
+	os.Unsetenv("HOST_PROC")
+	t.Cleanup(func() {
+		if had {
+			os.Setenv("HOST_PROC", orig)
+		} else {
+			os.Unsetenv("HOST_PROC")
+		}
+	})
 
-// TestHostInfoCPUPhysicalPresentWhenNonZero ensures CPUPhysical is serialised
-// when non-zero.
-func TestHostInfoCPUPhysicalPresentWhenNonZero(t *testing.T) {
-	info := HostInfo{CPULogical: 4, CPUPhysical: 2}
-	data, err := json.Marshal(info)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	jsonStr := string(data)
-	if !strings.Contains(jsonStr, `"cpuPhysical":2`) {
-		t.Fatalf("expected cpuPhysical:2 in JSON, got: %s", jsonStr)
-	}
-}
+	Init()
 
-// TestHostInfoCPURoundTrip verifies that HostInfo CPU fields survive a
-// marshal/unmarshal round-trip.
-func TestHostInfoCPURoundTrip(t *testing.T) {
-	original := HostInfo{
-		CPULogical:  8,
-		CPUPhysical: 4,
-	}
-	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	var recovered HostInfo
-	if err := json.Unmarshal(data, &recovered); err != nil {
-		t.Fatalf("json.Unmarshal failed: %v", err)
-	}
-	if recovered.CPULogical != original.CPULogical {
-		t.Fatalf("CPULogical: expected %d, got %d", original.CPULogical, recovered.CPULogical)
-	}
-	if recovered.CPUPhysical != original.CPUPhysical {
-		t.Fatalf("CPUPhysical: expected %d, got %d", original.CPUPhysical, recovered.CPUPhysical)
+	if v, ok := os.LookupEnv("HOST_PROC"); ok {
+		t.Errorf("Init set HOST_PROC=%q with no /host/proc present", v)
 	}
 }

@@ -10,22 +10,11 @@ import {
   X,
 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Badge } from "@/design-system/components/Badge";
+import { Button } from "@/design-system/components/Button";
+import { Dialog } from "@/design-system/components/Dialog";
+import { Input } from "@/design-system/components/Input";
+import { Select } from "@/design-system/components/Select";
 import { ScanResultPanel } from "@/features/scanner/components/ScanResultPanel";
 import { useScanHistory, useScanHistoryDetail, useScannedImages } from "@/features/scanner/hooks";
 import { getSeverityClass } from "@/features/scanner/utils";
@@ -71,11 +60,11 @@ export default function ScanHistory() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <History className="h-5 w-5 text-primary" />
+          <History className="h-5 w-5 text-action-primary-background" />
           <h1 className="text-lg font-semibold">Scan History</h1>
         </div>
         {historyData && (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-content-subtle">
             {historyData.total} scans
           </span>
         )}
@@ -83,8 +72,8 @@ export default function ScanHistory() {
 
       {/* Filter toggle */}
       <Button
-        variant="outline"
-        size="sm"
+        appearance="secondary"
+        size="default"
         className="w-full justify-between"
         onClick={() => setShowFilters(!showFilters)}
       >
@@ -92,7 +81,7 @@ export default function ScanHistory() {
           <Search className="h-3.5 w-3.5" />
           Filters
           {hasFilters && (
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+            <Badge className="text-[10px] px-1.5 py-0">
               Active
             </Badge>
           )}
@@ -102,9 +91,9 @@ export default function ScanHistory() {
 
       {/* Filters */}
       {showFilters && (
-        <div className="space-y-2 rounded-lg border p-3 bg-card">
+        <div className="space-y-2 rounded-lg border p-3 bg-surface-background-primary">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-content-subtle" />
             <Input
               placeholder="Filter by image..."
               value={imageFilter}
@@ -118,39 +107,31 @@ export default function ScanHistory() {
 
           <div className="grid grid-cols-2 gap-2">
             <Select value={hostFilter || "all"} onValueChange={(v) => {
-              setHostFilter(v === "all" ? "" : v);
+              setHostFilter(v === "all" ? "" : String(v));
               setParams((prev) => ({ ...prev, page: 1 }));
-            }}>
-              <SelectTrigger className="h-9 text-sm">
-                <SelectValue placeholder="All hosts" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All hosts</SelectItem>
+            }} aria-label="All hosts" size="large" placeholder="All hosts">
+                <Select.Item value="all">All hosts</Select.Item>
                 {uniqueHosts.map((host) => (
-                  <SelectItem key={host} value={host}>{host}</SelectItem>
+                  <Select.Item key={host} value={host}>{host}</Select.Item>
                 ))}
-              </SelectContent>
+
             </Select>
 
             <Select value={severityFilter || "all"} onValueChange={(v) => {
-              setSeverityFilter(v === "all" ? "" : v);
+              setSeverityFilter(v === "all" ? "" : String(v));
               setParams((prev) => ({ ...prev, page: 1 }));
-            }}>
-              <SelectTrigger className="h-9 text-sm">
-                <SelectValue placeholder="Any severity" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Any severity</SelectItem>
-                <SelectItem value="Critical">Critical</SelectItem>
-                <SelectItem value="High">High+</SelectItem>
-                <SelectItem value="Medium">Medium+</SelectItem>
-                <SelectItem value="Low">Low+</SelectItem>
-              </SelectContent>
+            }} aria-label="Any severity" size="large" placeholder="Any severity">
+                <Select.Item value="all">Any severity</Select.Item>
+                <Select.Item value="Critical">Critical</Select.Item>
+                <Select.Item value="High">High+</Select.Item>
+                <Select.Item value="Medium">Medium+</Select.Item>
+                <Select.Item value="Low">Low+</Select.Item>
+
             </Select>
           </div>
 
           {hasFilters && (
-            <Button variant="ghost" size="sm" className="w-full" onClick={clearFilters}>
+            <Button appearance="ghost" size="default" className="w-full" onClick={clearFilters}>
               <X className="h-3.5 w-3.5 mr-1" />
               Clear filters
             </Button>
@@ -161,25 +142,25 @@ export default function ScanHistory() {
       {/* Results */}
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <Loader2 className="h-6 w-6 animate-spin text-content-subtle" />
         </div>
       ) : !historyData?.results.length ? (
-        <div className="text-center py-12 text-sm text-muted-foreground">
+        <div className="text-center py-12 text-sm text-content-subtle">
           No scan history found
         </div>
       ) : (
         <div className="space-y-2">
           {historyData.results.map((result) => (
-            <button
+            <Button appearance="ghost"
               key={result.id}
               onClick={() => setSelectedScanId(result.id)}
-              className="w-full text-left rounded-xl border bg-card p-3 space-y-2 active:bg-muted/50 transition-colors"
+              className="w-full text-left rounded-xl border bg-surface-background-primary p-3 space-y-2 active:bg-surface-background-subtle/50 transition-colors"
             >
               <div className="flex items-start justify-between gap-2">
                 <p className="font-mono text-xs leading-tight truncate flex-1">
                   {result.image_ref}
                 </p>
-                <Badge variant="outline" className="text-[10px] shrink-0">
+                <Badge className="text-[10px] shrink-0">
                   {result.host}
                 </Badge>
               </div>
@@ -206,18 +187,18 @@ export default function ScanHistory() {
                   </Badge>
                 )}
                 {result.summary.total === 0 && (
-                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                  <Badge className="text-[10px] px-1.5 py-0">
                     Clean
                   </Badge>
                 )}
               </div>
 
-              <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <div className="flex items-center justify-between text-[10px] text-content-subtle">
                 <span className="capitalize">{result.scanner}</span>
                 <span>{format(new Date(result.completed_at * 1000), "MMM d, HH:mm")}</span>
                 <span>{(result.duration_ms / 1000).toFixed(1)}s</span>
               </div>
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -225,21 +206,21 @@ export default function ScanHistory() {
       {/* Pagination */}
       {historyData && historyData.total_pages > 1 && (
         <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-content-subtle">
             {historyData.page} / {historyData.total_pages}
           </span>
           <div className="flex items-center gap-1">
             <Button
-              variant="outline"
-              size="sm"
+              appearance="secondary"
+              size="default"
               disabled={historyData.page <= 1}
               onClick={() => setParams((prev) => ({ ...prev, page: (prev.page ?? 1) - 1 }))}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <Button
-              variant="outline"
-              size="sm"
+              appearance="secondary"
+              size="default"
               disabled={historyData.page >= historyData.total_pages}
               onClick={() => setParams((prev) => ({ ...prev, page: (prev.page ?? 1) + 1 }))}
             >
@@ -251,37 +232,37 @@ export default function ScanHistory() {
 
       {/* Detail Dialog */}
       <Dialog open={!!selectedScanId} onOpenChange={(open) => !open && setSelectedScanId(null)}>
-        <DialogContent className="max-w-[95vw] max-h-[85vh] overflow-y-auto p-4">
-          <DialogHeader>
-            <DialogTitle className="text-sm">
+        <Dialog.Popup className="max-w-[95vw] max-h-[85vh] overflow-y-auto p-4">
+          <div>
+            <Dialog.Title className="text-sm">
               {detailResult ? (
                 <span className="flex items-center gap-2 flex-wrap">
                   <code className="text-xs">{detailResult.image_ref}</code>
-                  <Badge variant="outline" className="text-[10px]">{detailResult.host}</Badge>
+                  <Badge className="text-[10px]">{detailResult.host}</Badge>
                 </span>
               ) : (
                 "Scan Details"
               )}
-            </DialogTitle>
-          </DialogHeader>
+            </Dialog.Title><Dialog.Close />
+          </div>
 
           {isDetailLoading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+              <Loader2 className="h-5 w-5 animate-spin text-content-subtle" />
             </div>
           ) : detailResult ? (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-muted-foreground">Scanner:</span>{" "}
+                  <span className="text-content-subtle">Scanner:</span>{" "}
                   <span className="capitalize">{detailResult.scanner}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground">Duration:</span>{" "}
+                  <span className="text-content-subtle">Duration:</span>{" "}
                   {(detailResult.duration_ms / 1000).toFixed(1)}s
                 </div>
                 <div className="col-span-2">
-                  <span className="text-muted-foreground">Completed:</span>{" "}
+                  <span className="text-content-subtle">Completed:</span>{" "}
                   {format(new Date(detailResult.completed_at * 1000), "MMM d, yyyy HH:mm:ss")}
                 </div>
               </div>
@@ -289,7 +270,7 @@ export default function ScanHistory() {
               <ScanResultPanel result={detailResult} />
             </div>
           ) : null}
-        </DialogContent>
+        </Dialog.Popup>
       </Dialog>
     </div>
   );

@@ -13,11 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -121,14 +118,9 @@ export function ScanDialog({ isOpen, onOpenChange, imageRef, host }: ScanDialogP
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <label htmlFor="scanner-select" className="text-sm font-medium">Scanner</label>
-                <Select value={scanner} onValueChange={(v) => setScanner(v as ScannerType)}>
-                  <SelectTrigger id="scanner-select" className="w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
+                <Select value={scanner} onValueChange={(v) => setScanner(v as ScannerType)} id="scanner-select" className="w-40">
                     <SelectItem value="grype">Grype</SelectItem>
                     <SelectItem value="trivy">Trivy</SelectItem>
-                  </SelectContent>
                 </Select>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { Button as ActionButton } from "@/design-system/components/Button";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -16,11 +17,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -131,34 +129,24 @@ export function ScanHistoryPage() {
         <Select value={hostFilter} onValueChange={(v) => {
           setHostFilter(v === "all" ? "" : v);
           setParams((prev) => ({ ...prev, page: 1 }));
-        }}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="All hosts" />
-          </SelectTrigger>
-          <SelectContent>
+        }} className="w-[160px]" aria-label="All hosts" placeholder="All hosts">
             <SelectItem value="all">All hosts</SelectItem>
             {uniqueHosts.map((host) => (
               <SelectItem key={host} value={host}>
                 {host}
               </SelectItem>
             ))}
-          </SelectContent>
         </Select>
 
-        <Select value={severityFilter} onValueChange={(v: SeverityOption) => {
-          setSeverityFilter(v === "all" ? "" : v);
+        <Select value={severityFilter} onValueChange={(v) => {
+          setSeverityFilter(v === "all" ? "" : v as SeverityOption);
           setParams((prev) => ({ ...prev, page: 1 }));
-        }}>
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder="Any severity" />
-          </SelectTrigger>
-          <SelectContent>
+        }} className="w-[160px]" aria-label="Any severity" placeholder="Any severity">
             <SelectItem value="all">Any severity</SelectItem>
             <SelectItem value="Critical">Critical</SelectItem>
             <SelectItem value="High">High+</SelectItem>
             <SelectItem value="Medium">Medium+</SelectItem>
             <SelectItem value="Low">Low+</SelectItem>
-          </SelectContent>
         </Select>
 
         {hasFilters && (
@@ -179,14 +167,14 @@ export function ScanHistoryPage() {
               <TableHead>Scanner</TableHead>
               <TableHead>Vulnerabilities</TableHead>
               <TableHead aria-sort={getAriaSort(params, "completed_at")}>
-                <button
+                <ActionButton appearance="ghost"
                   type="button"
                   className="inline-flex items-center gap-1 font-medium"
                   onClick={() => toggleSort(setParams, "completed_at")}
                 >
                   Date
                   {params.sort_by === "completed_at" && (params.sort_dir === "desc" ? "\u2193" : "\u2191")}
-                </button>
+                </ActionButton>
               </TableHead>
               <TableHead>Duration</TableHead>
               <TableHead className="text-right">Actions</TableHead>
@@ -209,13 +197,13 @@ export function ScanHistoryPage() {
               historyData.results.map((result) => (
                 <TableRow key={result.id}>
                   <TableCell className="font-mono text-sm max-w-[250px] truncate">
-                    <button
+                    <ActionButton appearance="ghost"
                       type="button"
                       className="max-w-full truncate text-left underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       onClick={() => setSelectedScanId(result.id)}
                     >
                       {result.image_ref}
-                    </button>
+                    </ActionButton>
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline">{result.host}</Badge>

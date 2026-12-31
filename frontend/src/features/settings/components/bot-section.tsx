@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,11 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
 	Select,
-	SelectContent,
 	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
+	} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
@@ -182,16 +179,11 @@ export function BotSection({
 								value={mode}
 								onValueChange={(value) => setMode(value as BotConfig["mode"])}
 								disabled={controlsDisabled}
-							>
-								<SelectTrigger id="bot-mode">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
+							 id="bot-mode">
 									<SelectItem value="polling">Polling</SelectItem>
 									<SelectItem value="jwt-relay" disabled={!authEnabled}>
 										JWT Relay
 									</SelectItem>
-								</SelectContent>
 							</Select>
 						</div>
 						<div className="space-y-1.5">
