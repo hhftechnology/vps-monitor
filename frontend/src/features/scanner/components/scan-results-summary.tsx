@@ -1,46 +1,28 @@
-import { Badge } from "@/components/ui/badge";
-
+import { Badge } from "@/design-system/components/Badge";
 import type { SeveritySummary } from "../types";
 
-interface ScanResultsSummaryProps {
-  summary: SeveritySummary;
-}
+const levels = [
+  ["critical", "Critical", "red"],
+  ["high", "High", "orange"],
+  ["medium", "Medium", "amber"],
+  ["low", "Low", "yellow"],
+  ["negligible", "Negligible", "blue"],
+  ["unknown", "Unknown", "neutral"],
+] as const;
 
-const severityColors: Record<string, string> = {
-  critical: "bg-red-600 text-white hover:bg-red-600",
-  high: "bg-red-500 text-white hover:bg-red-500",
-  medium: "bg-orange-500 text-white hover:bg-orange-500",
-  low: "bg-yellow-500 text-white hover:bg-yellow-500",
-};
+export function ScanResultsSummary({ summary }: { summary: SeveritySummary }) {
+  const accounted = levels.reduce((sum, [key]) => sum + (summary[key] ?? 0), 0);
+  if (summary.total === 0 && accounted === 0) {
+    return <Badge color="green">No vulnerabilities</Badge>;
+  }
 
-export function ScanResultsSummary({ summary }: ScanResultsSummaryProps) {
   return (
-    <div className="flex items-center gap-2 flex-wrap">
-      {summary.critical > 0 && (
-        <Badge className={severityColors.critical}>
-          {summary.critical} Critical
-        </Badge>
-      )}
-      {summary.high > 0 && (
-        <Badge className={severityColors.high}>
-          {summary.high} High
-        </Badge>
-      )}
-      {summary.medium > 0 && (
-        <Badge className={severityColors.medium}>
-          {summary.medium} Medium
-        </Badge>
-      )}
-      {summary.low > 0 && (
-        <Badge className={severityColors.low}>
-          {summary.low} Low
-        </Badge>
-      )}
-      {summary.total === 0 && (
-        <Badge variant="outline" className="border-green-500 text-green-500">
-          No vulnerabilities
-        </Badge>
-      )}
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium">{summary.total ?? accounted} total</span>
+      {levels.map(([key, label, color]) => summary[key] > 0 && (
+        <Badge key={key} color={color}>{summary[key]} {label}</Badge>
+      ))}
+      {summary.total > accounted && <Badge>{summary.total - accounted} Other</Badge>}
     </div>
   );
 }

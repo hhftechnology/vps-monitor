@@ -1,4 +1,5 @@
 export interface NetworkInfo {
+  subnets?: string[];
   id: string;
   name: string;
   driver: string;

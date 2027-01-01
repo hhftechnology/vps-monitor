@@ -35,11 +35,9 @@ const sampleResult: ScanResult = {
   duration_ms: 100000,
 };
 
-function openMenu() {
-  fireEvent.pointerDown(screen.getByRole("button", { name: /Export/i }), {
-    button: 0,
-    ctrlKey: false,
-  });
+async function openMenu() {
+  fireEvent.click(screen.getByRole("button", { name: /Export/i }));
+  await screen.findByRole("menuitem", { name: /Markdown report/i });
 }
 
 describe("ScanResultsExport", () => {
@@ -69,18 +67,18 @@ describe("ScanResultsExport", () => {
     expect(screen.getByRole("button", { name: /Export/i })).toBeInTheDocument();
   });
 
-  it("opens dropdown with format options when the trigger is clicked", () => {
+  it("opens dropdown with format options when the trigger is clicked", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
 
     expect(screen.getByText("Markdown report (.md)")).toBeInTheDocument();
     expect(screen.getByText("CSV spreadsheet (.csv)")).toBeInTheDocument();
     expect(screen.getByText("JSON data (.json)")).toBeInTheDocument();
   });
 
-  it("triggers a download with .json extension when JSON is selected", () => {
+  it("triggers a download with .json extension when JSON is selected", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByText("JSON data (.json)"));
 
     expect(createObjectURL).toHaveBeenCalled();
@@ -88,35 +86,35 @@ describe("ScanResultsExport", () => {
     expect(anchorElement.download).toMatch(/\.json$/);
   });
 
-  it("triggers a download with .csv extension when CSV is selected", () => {
+  it("triggers a download with .csv extension when CSV is selected", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByText("CSV spreadsheet (.csv)"));
 
     expect(createObjectURL).toHaveBeenCalled();
     expect(anchorElement.download).toMatch(/\.csv$/);
   });
 
-  it("triggers a download with .md extension when Markdown is selected", () => {
+  it("triggers a download with .md extension when Markdown is selected", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByText("Markdown report (.md)"));
 
     expect(createObjectURL).toHaveBeenCalled();
     expect(anchorElement.download).toMatch(/\.md$/);
   });
 
-  it("uses image_ref in the filename with special chars replaced", () => {
+  it("uses image_ref in the filename with special chars replaced", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByText("JSON data (.json)"));
 
     expect(anchorElement.download).toMatch(/nginx_latest/);
   });
 
-  it("revokes the object URL after triggering the download", () => {
+  it("revokes the object URL after triggering the download", async () => {
     render(<ScanResultsExport result={sampleResult} />);
-    openMenu();
+    await openMenu();
     fireEvent.click(screen.getByText("JSON data (.json)"));
 
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:test");

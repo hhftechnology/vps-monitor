@@ -6,25 +6,36 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
+	"net"
 	"net/http"
-	"sync"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/docker/docker/api/types"
-	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
-)
-
-const (
-	wsPingInterval = 30 * time.Second
-	wsPongTimeout  = 40 * time.Second
-	wsWriteTimeout = 10 * time.Second
+	"github.com/hhftechnology/vps-monitor/internal/auth"
+	"github.com/hhftechnology/vps-monitor/internal/models"
 )
 
 var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins for now, similar to CORS
-	},
+	CheckOrigin: checkWebSocketOrigin,
+}
+
+// checkWebSocketOrigin allows non-browser clients (no Origin header) and
+// browser requests whose Origin host matches the request Host, preventing
+// cross-site WebSocket hijacking.
+func checkWebSocketOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 type ResizeMessage struct {
@@ -36,11 +47,8 @@ type ResizeMessage struct {
 const terminalBufferSize = 32 * 1024
 
 func (ar *APIRouter) HandleTerminal(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	host := r.URL.Query().Get("host")
-
-	if host == "" {
-		http.Error(w, "host parameter is required", http.StatusBadRequest)
+	host, id, ok := containerParams(w, r)
+	if !ok {
 		return
 	}
 
@@ -51,71 +59,62 @@ func (ar *APIRouter) HandleTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.Close()
 
-	// Set up ping/pong keep-alive
-	var writeMu sync.Mutex
-	ws.SetReadDeadline(time.Now().Add(wsPongTimeout))
-	ws.SetPongHandler(func(string) error {
-		ws.SetReadDeadline(time.Now().Add(wsPongTimeout))
-		return nil
-	})
-
 	ctx := r.Context()
 
 	execID, resp, err := ar.startExecSession(ctx, host, id)
 	if err != nil {
 		log.Printf("terminal session init failed: %v", err)
-		writeMu.Lock()
-		ws.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
-		writeErr := ws.WriteMessage(websocket.TextMessage, []byte("Error creating terminal session: "+err.Error()))
-		writeMu.Unlock()
-		if writeErr != nil {
+		if writeErr := ws.WriteMessage(websocket.TextMessage, []byte("Error creating terminal session: "+err.Error())); writeErr != nil {
 			log.Printf("failed to send error message to websocket: %v", writeErr)
 		}
 		return
 	}
 	defer resp.Close()
 
-	done := make(chan struct{})
-
-	// Ping ticker goroutine
-	go func() {
-		ticker := time.NewTicker(wsPingInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				writeMu.Lock()
-				ws.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
-				err := ws.WriteMessage(websocket.PingMessage, nil)
-				writeMu.Unlock()
-				if err != nil {
-					return
-				}
-			case <-done:
-				return
-			}
-		}
+	// Exec sessions grant shell access inside containers - audit them.
+	user := execAuditUser(r)
+	start := time.Now()
+	slog.Info("exec session opened",
+		"user", user, "host", host, "container", id, "exec_id", execID)
+	defer func() {
+		slog.Info("exec session closed",
+			"user", user, "host", host, "container", id, "exec_id", execID,
+			"duration", time.Since(start))
 	}()
 
-	go streamContainerOutput(resp.Reader, ws, &writeMu, done)
-	go ar.forwardClientInput(ctx, host, execID, resp.Conn, io.NopCloser(resp.Conn), ws)
+	outputDone := make(chan struct{})
+	inputDone := make(chan struct{})
 
-	<-done
+	go streamContainerOutput(resp.Reader, ws, outputDone)
+	go func() {
+		defer close(inputDone)
+		ar.forwardClientInput(ctx, host, execID, resp.Conn, ws)
+	}()
+
+	// Return when either direction finishes; the deferred ws.Close and
+	// resp.Close tear down the other side.
+	select {
+	case <-outputDone:
+	case <-inputDone:
+	}
+}
+
+// execAuditUser returns the authenticated username for audit logs, or
+// "anonymous" when auth is disabled.
+func execAuditUser(r *http.Request) string {
+	if user, ok := r.Context().Value(auth.UserContextKey).(models.User); ok {
+		return user.Username
+	}
+	return "anonymous"
 }
 
 func (ar *APIRouter) startExecSession(ctx context.Context, host, containerID string) (string, *types.HijackedResponse, error) {
-	dockerClient, releaseDocker := ar.registry.AcquireDocker()
-	defer releaseDocker()
-	if dockerClient == nil {
-		return "", nil, fmt.Errorf("docker client unavailable")
-	}
-
-	execID, err := dockerClient.CreateExec(ctx, host, containerID)
+	execID, err := ar.registry.Docker().CreateExec(ctx, host, containerID)
 	if err != nil {
 		return "", nil, fmt.Errorf("create exec failed: %w", err)
 	}
 
-	resp, err := dockerClient.AttachExec(ctx, host, execID)
+	resp, err := ar.registry.Docker().AttachExec(ctx, host, execID)
 	if err != nil {
 		return "", nil, fmt.Errorf("attach exec failed: %w", err)
 	}
@@ -123,18 +122,14 @@ func (ar *APIRouter) startExecSession(ctx context.Context, host, containerID str
 	return execID, resp, nil
 }
 
-func streamContainerOutput(reader io.Reader, ws *websocket.Conn, writeMu *sync.Mutex, done chan<- struct{}) {
+func streamContainerOutput(reader io.Reader, ws *websocket.Conn, done chan<- struct{}) {
 	defer close(done)
 
 	buffer := make([]byte, terminalBufferSize)
 	for {
 		n, err := reader.Read(buffer)
 		if n > 0 {
-			writeMu.Lock()
-			ws.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
-			writeErr := ws.WriteMessage(websocket.BinaryMessage, buffer[:n])
-			writeMu.Unlock()
-			if writeErr != nil {
+			if writeErr := ws.WriteMessage(websocket.BinaryMessage, buffer[:n]); writeErr != nil {
 				log.Printf("error writing to websocket: %v", writeErr)
 				return
 			}
@@ -153,11 +148,12 @@ func (ar *APIRouter) forwardClientInput(
 	ctx context.Context,
 	host,
 	execID string,
-	writer io.Writer,
-	closer io.Closer,
+	containerConn net.Conn,
 	ws *websocket.Conn,
 ) {
-	defer closer.Close()
+	// Terminal bytes go only to the hijacked Docker connection. Closing it
+	// on client disconnect also unblocks the container output reader.
+	defer containerConn.Close()
 
 	for {
 		messageType, data, err := ws.ReadMessage()
@@ -171,21 +167,14 @@ func (ar *APIRouter) forwardClientInput(
 		if messageType == websocket.TextMessage {
 			var msg ResizeMessage
 			if err := json.Unmarshal(data, &msg); err == nil && msg.Type == "resize" {
-				dockerClient, releaseDocker := ar.registry.AcquireDocker()
-				if dockerClient == nil {
-					releaseDocker()
-					log.Printf("failed to resize terminal: docker client unavailable")
-					continue
-				}
-				if err := dockerClient.ResizeExec(ctx, host, execID, msg.Rows, msg.Cols); err != nil {
+				if err := ar.registry.Docker().ResizeExec(ctx, host, execID, msg.Rows, msg.Cols); err != nil {
 					log.Printf("failed to resize terminal: %v", err)
 				}
-				releaseDocker()
 				continue
 			}
 		}
 
-		if _, err := writer.Write(data); err != nil {
+		if _, err := containerConn.Write(data); err != nil {
 			log.Printf("failed to write to container: %v", err)
 			return
 		}

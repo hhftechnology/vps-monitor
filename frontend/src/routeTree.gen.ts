@@ -9,21 +9,24 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as LoginRouteImport } from './routes/login'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as StatsIndexRouteImport } from './routes/stats/index'
-import { Route as ScanHistoryIndexRouteImport } from './routes/scan-history/index'
-import { Route as SbomHistoryIndexRouteImport } from './routes/sbom-history/index'
-import { Route as NetworksIndexRouteImport } from './routes/networks/index'
-import { Route as ImagesIndexRouteImport } from './routes/images/index'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as SearchRouteImport } from './routes/search'
+import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as VolumesRouteImport } from './routes/volumes'
 import { Route as AlertsIndexRouteImport } from './routes/alerts/index'
 import { Route as DemoTanstackQueryRouteImport } from './routes/demo/tanstack-query'
+import { Route as ImagesIndexRouteImport } from './routes/images/index'
+import { Route as NetworksIndexRouteImport } from './routes/networks/index'
+import { Route as SbomHistoryIndexRouteImport } from './routes/sbom-history/index'
+import { Route as ScanHistoryIndexRouteImport } from './routes/scan-history/index'
+import { Route as StatsIndexRouteImport } from './routes/stats/index'
 import { Route as ContainersContainerIdLogsRouteImport } from './routes/containers/$containerId/logs'
+import { Route as StacksProjectLogsRouteImport } from './routes/stacks/$project/logs'
 
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -31,34 +34,19 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
-const StatsIndexRoute = StatsIndexRouteImport.update({
-  id: '/stats/',
-  path: '/stats/',
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ScanHistoryIndexRoute = ScanHistoryIndexRouteImport.update({
-  id: '/scan-history/',
-  path: '/scan-history/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SbomHistoryIndexRoute = SbomHistoryIndexRouteImport.update({
-  id: '/sbom-history/',
-  path: '/sbom-history/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NetworksIndexRoute = NetworksIndexRouteImport.update({
-  id: '/networks/',
-  path: '/networks/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ImagesIndexRoute = ImagesIndexRouteImport.update({
-  id: '/images/',
-  path: '/images/',
+const VolumesRoute = VolumesRouteImport.update({
+  id: '/volumes',
+  path: '/volumes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AlertsIndexRoute = AlertsIndexRouteImport.update({
@@ -71,44 +59,49 @@ const DemoTanstackQueryRoute = DemoTanstackQueryRouteImport.update({
   path: '/demo/tanstack-query',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ImagesIndexRoute = ImagesIndexRouteImport.update({
+  id: '/images/',
+  path: '/images/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NetworksIndexRoute = NetworksIndexRouteImport.update({
+  id: '/networks/',
+  path: '/networks/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SbomHistoryIndexRoute = SbomHistoryIndexRouteImport.update({
+  id: '/sbom-history/',
+  path: '/sbom-history/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScanHistoryIndexRoute = ScanHistoryIndexRouteImport.update({
+  id: '/scan-history/',
+  path: '/scan-history/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StatsIndexRoute = StatsIndexRouteImport.update({
+  id: '/stats/',
+  path: '/stats/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ContainersContainerIdLogsRoute =
   ContainersContainerIdLogsRouteImport.update({
     id: '/containers/$containerId/logs',
     path: '/containers/$containerId/logs',
     getParentRoute: () => rootRouteImport,
   } as any)
+const StacksProjectLogsRoute = StacksProjectLogsRouteImport.update({
+  id: '/stacks/$project/logs',
+  path: '/stacks/$project/logs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
-  '/demo/tanstack-query': typeof DemoTanstackQueryRoute
-  '/alerts': typeof AlertsIndexRoute
-  '/images': typeof ImagesIndexRoute
-  '/networks': typeof NetworksIndexRoute
-  '/sbom-history': typeof SbomHistoryIndexRoute
-  '/scan-history': typeof ScanHistoryIndexRoute
-  '/stats': typeof StatsIndexRoute
-  '/containers/$containerId/logs': typeof ContainersContainerIdLogsRoute
-}
-export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/login': typeof LoginRoute
-  '/settings': typeof SettingsRoute
-  '/demo/tanstack-query': typeof DemoTanstackQueryRoute
-  '/alerts': typeof AlertsIndexRoute
-  '/images': typeof ImagesIndexRoute
-  '/networks': typeof NetworksIndexRoute
-  '/sbom-history': typeof SbomHistoryIndexRoute
-  '/scan-history': typeof ScanHistoryIndexRoute
-  '/stats': typeof StatsIndexRoute
-  '/containers/$containerId/logs': typeof ContainersContainerIdLogsRoute
-}
-export interface FileRoutesById {
-  __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/login': typeof LoginRoute
-  '/settings': typeof SettingsRoute
+  '/volumes': typeof VolumesRoute
   '/demo/tanstack-query': typeof DemoTanstackQueryRoute
   '/alerts/': typeof AlertsIndexRoute
   '/images/': typeof ImagesIndexRoute
@@ -117,39 +110,49 @@ export interface FileRoutesById {
   '/scan-history/': typeof ScanHistoryIndexRoute
   '/stats/': typeof StatsIndexRoute
   '/containers/$containerId/logs': typeof ContainersContainerIdLogsRoute
+  '/stacks/$project/logs': typeof StacksProjectLogsRoute
+}
+export interface FileRoutesByTo {
+  '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/search': typeof SearchRoute
+  '/settings': typeof SettingsRoute
+  '/volumes': typeof VolumesRoute
+  '/demo/tanstack-query': typeof DemoTanstackQueryRoute
+  '/alerts': typeof AlertsIndexRoute
+  '/images': typeof ImagesIndexRoute
+  '/networks': typeof NetworksIndexRoute
+  '/sbom-history': typeof SbomHistoryIndexRoute
+  '/scan-history': typeof ScanHistoryIndexRoute
+  '/stats': typeof StatsIndexRoute
+  '/containers/$containerId/logs': typeof ContainersContainerIdLogsRoute
+  '/stacks/$project/logs': typeof StacksProjectLogsRoute
+}
+export interface FileRoutesById {
+  __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
+  '/login': typeof LoginRoute
+  '/search': typeof SearchRoute
+  '/settings': typeof SettingsRoute
+  '/volumes': typeof VolumesRoute
+  '/demo/tanstack-query': typeof DemoTanstackQueryRoute
+  '/alerts/': typeof AlertsIndexRoute
+  '/images/': typeof ImagesIndexRoute
+  '/networks/': typeof NetworksIndexRoute
+  '/sbom-history/': typeof SbomHistoryIndexRoute
+  '/scan-history/': typeof ScanHistoryIndexRoute
+  '/stats/': typeof StatsIndexRoute
+  '/containers/$containerId/logs': typeof ContainersContainerIdLogsRoute
+  '/stacks/$project/logs': typeof StacksProjectLogsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/login'
+    | '/search'
     | '/settings'
-    | '/demo/tanstack-query'
-    | '/alerts'
-    | '/images'
-    | '/networks'
-    | '/sbom-history'
-    | '/scan-history'
-    | '/stats'
-    | '/containers/$containerId/logs'
-  fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/login'
-    | '/settings'
-    | '/demo/tanstack-query'
-    | '/alerts'
-    | '/images'
-    | '/networks'
-    | '/sbom-history'
-    | '/scan-history'
-    | '/stats'
-    | '/containers/$containerId/logs'
-  id:
-    | '__root__'
-    | '/'
-    | '/login'
-    | '/settings'
+    | '/volumes'
     | '/demo/tanstack-query'
     | '/alerts/'
     | '/images/'
@@ -158,12 +161,47 @@ export interface FileRouteTypes {
     | '/scan-history/'
     | '/stats/'
     | '/containers/$containerId/logs'
+    | '/stacks/$project/logs'
+  fileRoutesByTo: FileRoutesByTo
+  to:
+    | '/'
+    | '/login'
+    | '/search'
+    | '/settings'
+    | '/volumes'
+    | '/demo/tanstack-query'
+    | '/alerts'
+    | '/images'
+    | '/networks'
+    | '/sbom-history'
+    | '/scan-history'
+    | '/stats'
+    | '/containers/$containerId/logs'
+    | '/stacks/$project/logs'
+  id:
+    | '__root__'
+    | '/'
+    | '/login'
+    | '/search'
+    | '/settings'
+    | '/volumes'
+    | '/demo/tanstack-query'
+    | '/alerts/'
+    | '/images/'
+    | '/networks/'
+    | '/sbom-history/'
+    | '/scan-history/'
+    | '/stats/'
+    | '/containers/$containerId/logs'
+    | '/stacks/$project/logs'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
+  VolumesRoute: typeof VolumesRoute
   DemoTanstackQueryRoute: typeof DemoTanstackQueryRoute
   AlertsIndexRoute: typeof AlertsIndexRoute
   ImagesIndexRoute: typeof ImagesIndexRoute
@@ -172,15 +210,16 @@ export interface RootRouteChildren {
   ScanHistoryIndexRoute: typeof ScanHistoryIndexRoute
   StatsIndexRoute: typeof StatsIndexRoute
   ContainersContainerIdLogsRoute: typeof ContainersContainerIdLogsRoute
+  StacksProjectLogsRoute: typeof StacksProjectLogsRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -190,52 +229,31 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/stats/': {
-      id: '/stats/'
-      path: '/stats'
-      fullPath: '/stats'
-      preLoaderRoute: typeof StatsIndexRouteImport
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/scan-history/': {
-      id: '/scan-history/'
-      path: '/scan-history'
-      fullPath: '/scan-history'
-      preLoaderRoute: typeof ScanHistoryIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/sbom-history/': {
-      id: '/sbom-history/'
-      path: '/sbom-history'
-      fullPath: '/sbom-history'
-      preLoaderRoute: typeof SbomHistoryIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/networks/': {
-      id: '/networks/'
-      path: '/networks'
-      fullPath: '/networks'
-      preLoaderRoute: typeof NetworksIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/images/': {
-      id: '/images/'
-      path: '/images'
-      fullPath: '/images'
-      preLoaderRoute: typeof ImagesIndexRouteImport
+    '/volumes': {
+      id: '/volumes'
+      path: '/volumes'
+      fullPath: '/volumes'
+      preLoaderRoute: typeof VolumesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/alerts/': {
       id: '/alerts/'
       path: '/alerts'
-      fullPath: '/alerts'
+      fullPath: '/alerts/'
       preLoaderRoute: typeof AlertsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
@@ -246,11 +264,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DemoTanstackQueryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/images/': {
+      id: '/images/'
+      path: '/images'
+      fullPath: '/images/'
+      preLoaderRoute: typeof ImagesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/networks/': {
+      id: '/networks/'
+      path: '/networks'
+      fullPath: '/networks/'
+      preLoaderRoute: typeof NetworksIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sbom-history/': {
+      id: '/sbom-history/'
+      path: '/sbom-history'
+      fullPath: '/sbom-history/'
+      preLoaderRoute: typeof SbomHistoryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scan-history/': {
+      id: '/scan-history/'
+      path: '/scan-history'
+      fullPath: '/scan-history/'
+      preLoaderRoute: typeof ScanHistoryIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stats/': {
+      id: '/stats/'
+      path: '/stats'
+      fullPath: '/stats/'
+      preLoaderRoute: typeof StatsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/containers/$containerId/logs': {
       id: '/containers/$containerId/logs'
       path: '/containers/$containerId/logs'
       fullPath: '/containers/$containerId/logs'
       preLoaderRoute: typeof ContainersContainerIdLogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stacks/$project/logs': {
+      id: '/stacks/$project/logs'
+      path: '/stacks/$project/logs'
+      fullPath: '/stacks/$project/logs'
+      preLoaderRoute: typeof StacksProjectLogsRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -259,7 +319,9 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,
+  VolumesRoute: VolumesRoute,
   DemoTanstackQueryRoute: DemoTanstackQueryRoute,
   AlertsIndexRoute: AlertsIndexRoute,
   ImagesIndexRoute: ImagesIndexRoute,
@@ -268,6 +330,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScanHistoryIndexRoute: ScanHistoryIndexRoute,
   StatsIndexRoute: StatsIndexRoute,
   ContainersContainerIdLogsRoute: ContainersContainerIdLogsRoute,
+  StacksProjectLogsRoute: StacksProjectLogsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

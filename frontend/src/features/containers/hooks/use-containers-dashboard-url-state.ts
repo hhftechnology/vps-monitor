@@ -1,9 +1,10 @@
+import equal from "fast-deep-equal";
 import {
 	createParser,
-	parseAsArrayOf,
 	parseAsInteger,
 	parseAsIsoDateTime,
 	parseAsString,
+	parseAsStringLiteral,
 	useQueryStates,
 } from "nuqs";
 import { useCallback, useMemo } from "react";
@@ -11,12 +12,11 @@ import { useCallback, useMemo } from "react";
 import type { DateRange } from "react-day-picker";
 import type {
 	GroupByOption,
-	SortColumn,
 	SortDirection,
-	StatsInterval,
+	SortKey,
 } from "../components/container-utils";
+import { DEFAULT_STATE_FILTER, SORT_KEYS } from "../components/container-utils";
 
-// Custom parser for SortDirection
 const parseAsSortDirection = createParser({
 	parse: (value): SortDirection | null => {
 		if (value === "asc" || value === "desc") {
@@ -27,7 +27,6 @@ const parseAsSortDirection = createParser({
 	serialize: (value: SortDirection) => value,
 });
 
-// Custom parser for GroupByOption
 const parseAsGroupBy = createParser({
 	parse: (value): GroupByOption | null => {
 		if (value === "none" || value === "compose") {
@@ -38,138 +37,45 @@ const parseAsGroupBy = createParser({
 	serialize: (value: GroupByOption) => value,
 });
 
-const parseAsStatsInterval = createParser({
-	parse: (value): StatsInterval | null => {
-		if (value === "1h" || value === "12h") {
-			return value;
-		}
-		return null;
-	},
-	serialize: (value: StatsInterval) => value,
-});
-
-const parseAsSortColumn = createParser({
-	parse: (value): SortColumn | null => {
-		if (["name", "state", "uptime", "created", "cpu", "ram"].includes(value)) {
-			return value as SortColumn;
-		}
-		return null;
-	},
-	serialize: (value: SortColumn) => value,
-});
-
-// Search params configuration with defaults
 const searchParamsConfig = {
 	search: parseAsString.withDefault(""),
-	state: parseAsString.withDefault("all"),
+	state: parseAsString.withDefault(DEFAULT_STATE_FILTER),
 	host: parseAsString.withDefault("all"),
-	sort: parseAsSortDirection.withDefault("desc" as SortDirection),
-	sortBy: parseAsSortColumn.withDefault("created" as SortColumn),
-	group: parseAsGroupBy.withDefault("none" as GroupByOption),
-	interval: parseAsStatsInterval.withDefault("1h" as StatsInterval),
+	sort: parseAsSortDirection.withDefault("desc"),
+	sortBy: parseAsStringLiteral(SORT_KEYS).withDefault("created"),
+	group: parseAsGroupBy.withDefault("none"),
 	page: parseAsInteger.withDefault(1),
 	pageSize: parseAsInteger.withDefault(10),
 	from: parseAsIsoDateTime,
 	to: parseAsIsoDateTime,
-	expanded: parseAsArrayOf(parseAsString).withDefault([]),
 };
 
-type DashboardUrlParams = {
-	search: string;
-	state: string;
-	host: string;
-	sort: SortDirection;
-	sortBy: SortColumn;
-	group: GroupByOption;
-	interval: StatsInterval;
-	page: number;
-	pageSize: number;
-	from: Date | null;
-	to: Date | null;
-	expanded: string[];
-};
-
-function areStringArraysEqual(left: string[], right: string[]) {
-	if (left.length !== right.length) {
-		return false;
-	}
-
-	return left.every((value, index) => value === right[index]);
-}
-
-function areDatesEqual(left: Date | null, right: Date | null) {
-	if (left === right) {
-		return true;
-	}
-
-	if (!left || !right) {
-		return false;
-	}
-
-	return left.getTime() === right.getTime();
-}
-
-function isDashboardParamEqual(
-	currentValue: DashboardUrlParams[keyof DashboardUrlParams],
-	nextValue: DashboardUrlParams[keyof DashboardUrlParams],
-) {
-	if (Array.isArray(currentValue) && Array.isArray(nextValue)) {
-		return areStringArraysEqual(currentValue, nextValue);
-	}
-
-	if (
-		(currentValue instanceof Date || currentValue === null) &&
-		(nextValue instanceof Date || nextValue === null)
-	) {
-		return areDatesEqual(currentValue, nextValue);
-	}
-
-	return currentValue === nextValue;
-}
-
-export function hasDashboardParamChanges(
-	current: DashboardUrlParams,
-	updates: Partial<DashboardUrlParams>,
-) {
-	return Object.entries(updates).some(([key, value]) => {
-		const typedKey = key as keyof DashboardUrlParams;
-		return !isDashboardParamEqual(
-			current[typedKey],
-			value as DashboardUrlParams[keyof DashboardUrlParams],
-		);
-	});
+export function hasDashboardParamChanges<T extends object>(current: T, updates: Partial<T>) {
+    return (Object.keys(updates) as (keyof T)[]).some(key => !equal(current[key], updates[key]));
 }
 
 export function useContainersDashboardUrlState() {
-	const [params, setParams] = useQueryStates(searchParamsConfig, {
+	const [params, updateParams] = useQueryStates(searchParamsConfig, {
 		history: "replace",
 	});
 
-	const {
-		search: searchTerm,
+	const setParams = useCallback((changes: Partial<typeof params>) => {
+        if (hasDashboardParamChanges(params, changes)) void updateParams(changes);
+    }, [params, updateParams]);
+
+    const {
+        search: searchTerm,
 		state: stateFilter,
 		host: hostFilter,
 		sort: sortDirection,
-		sortBy,
+		sortBy: sortKey,
 		group: groupBy,
-		interval: statsInterval,
 		page,
 		pageSize,
 		from,
 		to,
-		expanded: expandedGroups,
 	} = params;
 
-	const updateParams = useCallback(
-		(updates: Partial<DashboardUrlParams>) => {
-			if (hasDashboardParamChanges(params as DashboardUrlParams, updates)) {
-				setParams(updates);
-			}
-		},
-		[params, setParams],
-	);
-
-	// Convert from/to into DateRange format
 	// Supports open-ended ranges: from without to, to without from, or both
 	const dateRange = useMemo((): DateRange | undefined => {
 		if (!from && !to) {
@@ -181,118 +87,93 @@ export function useContainersDashboardUrlState() {
 
 	const setSearchTerm = useCallback(
 		(value: string) => {
-			updateParams({
+			setParams({
 				search: value,
 				page: 1,
 			});
 		},
-		[updateParams],
+		[setParams],
 	);
 
 	const setStateFilter = useCallback(
 		(value: string) => {
-			const normalized = value || "all";
-			updateParams({
+			const normalized = value || DEFAULT_STATE_FILTER;
+			setParams({
 				state: normalized,
 				page: 1,
 			});
 		},
-		[updateParams],
+		[setParams],
 	);
 
 	const setHostFilter = useCallback(
 		(value: string) => {
 			const normalized = value || "all";
-			updateParams({
+			setParams({
 				host: normalized,
 				page: 1,
 			});
 		},
-		[updateParams],
+		[setParams],
 	);
 
-	const setSortDirection = useCallback(
-		(value: SortDirection) => {
-			updateParams({
-				sort: value,
+	const setSort = useCallback(
+		(key: SortKey, direction: SortDirection) => {
+			setParams({
+				sortBy: key,
+				sort: direction,
+				page: 1,
 			});
 		},
-		[updateParams],
-	);
-
-	const setSortBy = useCallback(
-		(value: SortColumn) => {
-			updateParams({
-				sortBy: value,
-			});
-		},
-		[updateParams],
+		[setParams],
 	);
 
 	const setGroupBy = useCallback(
 		(value: GroupByOption) => {
-			updateParams({
+			setParams({
 				group: value,
 				page: 1,
 			});
 		},
-		[updateParams],
-	);
-
-	const setStatsInterval = useCallback(
-		(value: StatsInterval) => {
-			updateParams({
-				interval: value,
-			});
-		},
-		[updateParams],
+		[setParams],
 	);
 
 	const setDateRange = useCallback(
 		(range: DateRange | undefined) => {
-			updateParams({
+			setParams({
 				from: range?.from ?? null,
 				to: range?.to ?? null,
 				page: 1,
 			});
 		},
-		[updateParams],
+		[setParams],
 	);
 
 	const clearDateRange = useCallback(() => {
-		updateParams({
+		setParams({
 			from: null,
 			to: null,
 			page: 1,
 		});
-	}, [updateParams]);
+	}, [setParams]);
 
 	const setPage = useCallback(
 		(value: number) => {
-			updateParams({
+			setParams({
 				page: Math.max(1, Math.floor(value)),
 			});
 		},
-		[updateParams],
+		[setParams],
 	);
 
 	const setPageSize = useCallback(
 		(value: number) => {
-			updateParams({
+			setParams({
 				pageSize: Math.max(1, Math.floor(value)),
 				page: 1,
 			});
 		},
-		[updateParams],
-	);
-
-	const setExpandedGroups = useCallback(
-		(value: string[]) => {
-			updateParams({
-				expanded: value,
-			});
-		},
-		[updateParams],
+		[setParams],
 	);
 
 	return {
@@ -302,14 +183,11 @@ export function useContainersDashboardUrlState() {
 		setStateFilter,
 		hostFilter,
 		setHostFilter,
+		sortKey,
 		sortDirection,
-		setSortDirection,
-		sortBy,
-		setSortBy,
+		setSort,
 		groupBy,
 		setGroupBy,
-		statsInterval,
-		setStatsInterval,
 		dateRange,
 		setDateRange,
 		clearDateRange,
@@ -317,7 +195,5 @@ export function useContainersDashboardUrlState() {
 		setPage,
 		pageSize,
 		setPageSize,
-		expandedGroups,
-		setExpandedGroups,
 	};
 }

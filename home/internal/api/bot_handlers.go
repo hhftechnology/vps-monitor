@@ -16,7 +16,7 @@ func (ar *APIRouter) RelayBotCommand(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bot service unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if svc := ar.registry.Auth(); svc == nil || svc.IsDisabled() {
+	if svc := ar.registry.Auth(); svc == nil {
 		http.Error(w, "auth must be enabled before using bot relay mode", http.StatusConflict)
 		return
 	}

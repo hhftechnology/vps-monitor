@@ -10,8 +10,8 @@ const (
 	AlertMemoryThreshold  AlertType = "memory_threshold"
 )
 
-// Alert represents a system alert
-type Alert struct {
+// ThresholdAlert represents a system alert
+type ThresholdAlert struct {
 	ID            string    `json:"id"`
 	Type          AlertType `json:"type"`
 	ContainerID   string    `json:"container_id"`

@@ -1,0 +1,3 @@
+allowBuilds:
+  '@capacitor/background-runner': false # Gradle already includes the native library.
+  sharp: true

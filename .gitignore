@@ -21,7 +21,7 @@ home/bin/
 *.out
 home/build-errors.log
 
-# Frontend (Bun)
+# Frontend
 node_modules/
 frontend/dist/
 frontend/.vite/
@@ -32,7 +32,6 @@ pnpm-debug.log*
 .pnpm-store/
 package-lock.json
 yarn.lock
-pnpm-lock.yaml
 
 # IDEs
 .vscode/
@@ -60,3 +59,7 @@ coverage/
 *.coverage
 .nyc_output/
 .envrc
+
+/home/vps-monitor
+/graphify-out/
+/.graphify_python

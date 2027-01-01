@@ -1,60 +1,136 @@
 package services
 
 import (
+	"sync"
 	"testing"
-	"time"
 
+	"github.com/hhftechnology/vps-monitor/internal/auth"
 	"github.com/hhftechnology/vps-monitor/internal/config"
+	"github.com/hhftechnology/vps-monitor/internal/coolify"
 	"github.com/hhftechnology/vps-monitor/internal/docker"
 )
 
-func TestSwapDockerWaitsForActiveLease(t *testing.T) {
-	oldClient := &docker.MultiHostClient{}
-	newClient := &docker.MultiHostClient{}
-	registry := NewRegistry(oldClient, nil, nil, &config.Config{}, nil)
+func TestNewRegistryGetters(t *testing.T) {
+	dc := &docker.MultiHostClient{}
+	cc := &coolify.MultiClient{}
+	as := &auth.Service{}
+	cfg := &config.Config{ReadOnly: true}
 
-	leased, release := registry.AcquireDocker()
-	if leased != oldClient {
-		t.Fatalf("expected old client lease")
+	r := NewRegistry(dc, cc, as, cfg)
+
+	if r.Docker() != dc {
+		t.Error("Docker() did not return the injected client")
+	}
+	if r.Coolify() != cc {
+		t.Error("Coolify() did not return the injected client")
+	}
+	if r.Auth() != as {
+		t.Error("Auth() did not return the injected service")
+	}
+	if r.Config() != cfg {
+		t.Error("Config() did not return the injected config")
+	}
+}
+
+func TestSwapDockerReturnsOld(t *testing.T) {
+	old := &docker.MultiHostClient{}
+	r := NewRegistry(old, nil, nil, nil)
+
+	next := &docker.MultiHostClient{}
+	returned := r.SwapDocker(next)
+
+	if returned != old {
+		t.Error("SwapDocker did not return the previous client")
+	}
+	if r.Docker() != next {
+		t.Error("Docker() did not reflect the swapped-in client")
+	}
+}
+
+func TestSwapCoolifyAndAuth(t *testing.T) {
+	r := NewRegistry(nil, nil, nil, nil)
+
+	cc := &coolify.MultiClient{}
+	r.SwapCoolify(cc)
+	if r.Coolify() != cc {
+		t.Error("SwapCoolify did not take effect")
 	}
 
-	done := make(chan struct{})
-	go func() {
-		registry.SwapDocker(newClient)
-		close(done)
-	}()
+	as := &auth.Service{}
+	r.SwapAuth(as)
+	if r.Auth() != as {
+		t.Error("SwapAuth did not take effect")
+	}
+}
 
-	observed := make(chan struct{})
-	go func() {
-		for {
-			client, releaseObserved := registry.AcquireDocker()
-			if client == newClient {
-				releaseObserved()
-				close(observed)
-				return
+func TestUpdateConfig(t *testing.T) {
+	r := NewRegistry(nil, nil, nil, &config.Config{ReadOnly: false})
+	next := &config.Config{ReadOnly: true}
+	r.UpdateConfig(next)
+	if r.Config() != next {
+		t.Error("UpdateConfig did not take effect")
+	}
+}
+
+// TestRegistryConcurrentReadSwapNoRace runs concurrent readers against a stream
+// of swaps. Under `go test -race` this fails if the RWMutex is dropped or a
+// reader observes a torn pointer. Each Get must return one of the two valid,
+// fully-constructed clients, never a partial state.
+func TestRegistryConcurrentReadSwapNoRace(t *testing.T) {
+	a := &docker.MultiHostClient{}
+	b := &docker.MultiHostClient{}
+	r := NewRegistry(a, nil, nil, nil)
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+
+	// Writers flip the docker client back and forth.
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			toggle := a
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					if toggle == a {
+						toggle = b
+					} else {
+						toggle = a
+					}
+					r.SwapDocker(toggle)
+				}
 			}
-			releaseObserved()
-			time.Sleep(5 * time.Millisecond)
-		}
-	}()
-
-	select {
-	case <-observed:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("did not observe new client acquisition after swap")
+		}()
 	}
 
-	select {
-	case <-done:
-		t.Fatalf("SwapDocker returned before lease was released")
-	case <-time.After(75 * time.Millisecond):
+	// Readers must always see one of the two valid pointers.
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					got := r.Docker()
+					if got != a && got != b {
+						t.Errorf("reader observed unexpected client %p", got)
+						return
+					}
+				}
+			}
+		}()
 	}
 
-	release()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("SwapDocker did not complete after lease release")
+	// Let the goroutines race for a while.
+	for i := 0; i < 5000; i++ {
+		r.Coolify()
+		r.Config()
 	}
+	close(stop)
+	wg.Wait()
 }

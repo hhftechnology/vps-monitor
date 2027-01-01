@@ -2,6 +2,8 @@ package models
 
 // ContainerStats represents real-time container resource usage
 type ContainerStats struct {
+	ID            string  `json:"id"`
+	MemoryUsed    uint64  `json:"memory_used"`
 	ContainerID   string  `json:"container_id"`
 	Host          string  `json:"host"`
 	CPUPercent    float64 `json:"cpu_percent"`

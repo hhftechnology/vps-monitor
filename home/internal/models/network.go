@@ -2,6 +2,7 @@ package models
 
 // NetworkInfo represents a Docker network
 type NetworkInfo struct {
+	Subnets    []string          `json:"subnets,omitempty"`
 	ID         string            `json:"id"`
 	Name       string            `json:"name"`
 	Driver     string            `json:"driver"`
@@ -31,16 +32,16 @@ type NetworkDetails struct {
 
 // IPAMConfig represents IP Address Management configuration
 type IPAMConfig struct {
-	Driver  string     `json:"driver"`
-	Config  []IPAMPool `json:"config"`
+	Driver  string            `json:"driver"`
+	Config  []IPAMPool        `json:"config"`
 	Options map[string]string `json:"options,omitempty"`
 }
 
 // IPAMPool represents an IP address pool
 type IPAMPool struct {
-	Subnet     string `json:"subnet"`
-	Gateway    string `json:"gateway,omitempty"`
-	IPRange    string `json:"ip_range,omitempty"`
+	Subnet     string            `json:"subnet"`
+	Gateway    string            `json:"gateway,omitempty"`
+	IPRange    string            `json:"ip_range,omitempty"`
 	AuxAddress map[string]string `json:"aux_addresses,omitempty"`
 }
 

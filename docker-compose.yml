@@ -1,24 +1,40 @@
 services:
   vps-monitor:
+    image: hhftechnology/vps-monitor:${VPS_MONITOR_TAG:-dev}
     build:
       context: .
-      dockerfile: ./home/Dockerfile
+      dockerfile: home/Dockerfile
+    restart: unless-stopped
     ports:
-      - "6789:6789"
+      - "${VPS_MONITOR_BIND:-127.0.0.1}:6789:6789"
     environment:
-      - JWT_SECRET=${JWT_SECRET}
-      - ADMIN_USERNAME=${ADMIN_USERNAME}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - ADMIN_PASSWORD_SALT=${ADMIN_PASSWORD_SALT}
+      - JWT_SECRET
+      - ADMIN_USERNAME
+      - ADMIN_PASSWORD
       - DOCKER_HOST=${DOCKER_HOST:-unix:///var/run/docker.sock}
-      - DOCKER_HOSTS=${DOCKER_HOSTS:-}
-      - COOLIFY_CONFIGS=${COOLIFY_CONFIGS:-}
-      - READONLY_MODE=${READONLY_MODE:-false}
+      - DOCKER_HOSTS
+      - COOLIFY_CONFIGS
+      - DOKPLOY_CONFIGS
+      - LOG_STORE_ENABLED
+      - LOG_STORE_PER_CONTAINER_MB
+      - LOG_STORE_TOTAL_MB
+      - LOG_STORE_REMOVED_DAYS
+      - BACKUP_PASSPHRASE
+      - FCM_SERVICE_ACCOUNT_FILE
+      - APNS_KEY_FILE
+      - APNS_KEY_ID
+      - APNS_TEAM_ID
+      - APNS_TOPIC
+      - APNS_SANDBOX
+      - READONLY_MODE
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - /root/.ssh:/root/.ssh:ro
       - /proc:/host/proc:ro
-      - vps-monitor-data:/data
+      - vps-monitor-v3-data:/data
+      # Optional push keys. Set the file variables above to the container paths.
+      # - /path/to/firebase.json:/run/secrets/firebase.json:ro
+      # - /path/to/apple.p8:/run/secrets/apple.p8:ro
+      # For SSH hosts, mount a dedicated client configuration at /root/.ssh:ro.
 
 volumes:
-  vps-monitor-data:
+  vps-monitor-v3-data:

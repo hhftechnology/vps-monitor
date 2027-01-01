@@ -1,68 +1,57 @@
 package config
 
 import (
-	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"sync"
-	"time"
 )
-
-// FileScannerConfig represents scanner settings stored in the config file.
-type FileScannerConfig struct {
-	GrypeImage         string                  `json:"grypeImage,omitempty"`
-	TrivyImage         string                  `json:"trivyImage,omitempty"`
-	SyftImage          string                  `json:"syftImage,omitempty"`
-	DefaultScanner     string                  `json:"defaultScanner,omitempty"`
-	GrypeArgs          string                  `json:"grypeArgs,omitempty"`
-	TrivyArgs          string                  `json:"trivyArgs,omitempty"`
-	Notifications      *FileNotificationConfig `json:"notifications,omitempty"`
-	ScanTimeoutMinutes *int                    `json:"scanTimeoutMinutes,omitempty"`
-	BulkTimeoutMinutes *int                    `json:"bulkTimeoutMinutes,omitempty"`
-	ScannerMemoryMB    *int                    `json:"scannerMemoryMB,omitempty"`
-	ScannerPidsLimit   *int                    `json:"scannerPidsLimit,omitempty"`
-}
-
-// FileNotificationConfig represents notification settings stored in the config file.
-type FileNotificationConfig struct {
-	DiscordWebhookURL string `json:"discordWebhookURL,omitempty"`
-	SlackWebhookURL   string `json:"slackWebhookURL,omitempty"`
-	OnScanComplete    *bool  `json:"onScanComplete,omitempty"`
-	OnBulkComplete    *bool  `json:"onBulkComplete,omitempty"`
-	MinSeverity       string `json:"minSeverity,omitempty"`
-}
-
-type FileBotConfig struct {
-	Enabled       *bool                 `json:"enabled,omitempty"`
-	Mode          string                `json:"mode,omitempty"`
-	TelegramToken string                `json:"telegramToken,omitempty"`
-	AllowedChatID string                `json:"allowedChatId,omitempty"`
-	Discord       *FileDiscordBotConfig `json:"discord,omitempty"`
-}
-
-type FileDiscordBotConfig struct {
-	Enabled          *bool  `json:"enabled,omitempty"`
-	BotToken         string `json:"botToken,omitempty"`
-	ApplicationID    string `json:"applicationId,omitempty"`
-	GuildID          string `json:"guildId,omitempty"`
-	AllowedChannelID string `json:"allowedChannelId,omitempty"`
-}
 
 // FileConfig represents the JSON config file structure.
 type FileConfig struct {
+	Bot          *FileBotConfig      `json:"bot,omitempty"`
+	Scanner      *FileScannerConfig  `json:"scanner,omitempty"`
+	DokployHosts []DokployHostConfig `json:"dokployHosts,omitempty"`
 	DockerHosts  []DockerHost        `json:"dockerHosts,omitempty"`
 	CoolifyHosts []CoolifyHostConfig `json:"coolifyHosts,omitempty"`
 	ReadOnly     *bool               `json:"readOnly,omitempty"`
 	Auth         *FileAuthConfig     `json:"auth,omitempty"`
-	Bot          *FileBotConfig      `json:"bot,omitempty"`
-	Scanner      *FileScannerConfig  `json:"scanner,omitempty"`
+	APITokens    []APIToken          `json:"apiTokens,omitempty"`
+	Alerts       *AlertsConfig       `json:"alerts,omitempty"`
+	LogStore     *LogStoreConfig     `json:"logStore,omitempty"`
+	Backup       *BackupConfig       `json:"backup,omitempty"`
+	Redaction    *RedactionConfig    `json:"redaction,omitempty"`
+}
+
+// APIToken represents a stored API access token. Only the SHA256 hash of the
+// token is persisted; the raw token is shown to the user exactly once.
+type APIToken struct {
+	Name      string `json:"name"`
+	Hash      string `json:"hash"`
+	Prefix    string `json:"prefix"`
+	CreatedAt string `json:"createdAt"`
+	// Scope is "admin" or "read". Tokens created before scopes existed have
+	// no scope and are treated as admin.
+	Scope string `json:"scope,omitempty"`
+}
+
+// FileAuthConfig represents auth settings in the config file.
+type FileAuthConfig struct {
+	Enabled   bool   `json:"enabled"`
+	JWTSecret string `json:"jwtSecret,omitempty"`
+	// The single admin older versions read. Migrated into Users once, then
+	// kept as a copy of the first admin user so a rollback still needs login.
+	AdminUsername     string      `json:"adminUsername,omitempty"`
+	AdminPasswordHash string      `json:"adminPasswordHash,omitempty"`
+	AdminPasswordSalt string      `json:"adminPasswordSalt,omitempty"`
+	Users             []User      `json:"users,omitempty"`
+	OIDC              *OIDCConfig `json:"oidc,omitempty"`
 }
 
 // Source indicates where a config value came from.
@@ -75,16 +64,15 @@ const (
 	SourceMixed   Source = "mixed"
 )
 
-var ErrEnvironmentConfigured = errors.New("configured via environment variable")
-
 // EnvSnapshot captures which env vars are set at startup.
 type EnvSnapshot struct {
+	BotSet         bool
+	ScannerSet     bool
 	DockerHostsSet bool
+	DokploySet     bool
 	CoolifySet     bool
 	ReadOnlySet    bool
 	AuthSet        bool
-	BotSet         bool
-	ScannerSet     bool
 }
 
 // Manager handles loading, merging, and persisting configuration.
@@ -92,37 +80,40 @@ type Manager struct {
 	mu          sync.RWMutex
 	filePath    string
 	envSnapshot EnvSnapshot
-	envConfig   *Config         // config derived purely from env vars
-	fileConfig  FileConfig      // config from file
-	merged      *Config         // final merged config
-	sources     ConfigSources   // per-category source tracking
-	onChange    []func(*Config) // callbacks when config changes
-	generation  uint64          // incremented on each merge to detect stale callbacks
+	envConfig   *Config // config derived purely from env vars
+	envOIDC     *OIDCConfig
+	fileConfig  FileConfig
+	merged      *Config
+	sources     ConfigSources
+	onChange    []func(*Config)
+	generation  uint64 // incremented on each merge to detect stale callbacks
 }
 
 // ConfigSources tracks the source of each config category.
 type ConfigSources struct {
+	Bot          Source `json:"bot"`
+	DokployHosts Source `json:"dokployHosts"`
 	DockerHosts  Source `json:"dockerHosts"`
 	CoolifyHosts Source `json:"coolifyHosts"`
 	ReadOnly     Source `json:"readOnly"`
 	Auth         Source `json:"auth"`
-	Bot          Source `json:"bot"`
+	OIDC         Source `json:"oidc"`
+}
+
+// FilePath returns the config file path: CONFIG_PATH, or /data/config.json.
+// Everything else VPS Monitor keeps on disk lives in the same directory.
+func FilePath() string {
+	if p := os.Getenv("CONFIG_PATH"); p != "" {
+		return p
+	}
+	return "/data/config.json"
 }
 
 // NewManager creates a config manager that loads from env vars and an optional file.
 func NewManager() *Manager {
-	filePath := os.Getenv("CONFIG_PATH")
-	if filePath == "" {
-		filePath = "/data/config.json"
-	}
+	filePath := FilePath()
 
 	envSnapshot := EnvSnapshot{
-		DockerHostsSet: os.Getenv("DOCKER_HOSTS") != "",
-		CoolifySet:     os.Getenv("COOLIFY_CONFIGS") != "",
-		ReadOnlySet:    os.Getenv("READONLY_MODE") != "",
-		AuthSet: os.Getenv("JWT_SECRET") != "" ||
-			os.Getenv("ADMIN_USERNAME") != "" ||
-			os.Getenv("ADMIN_PASSWORD") != "",
 		BotSet: os.Getenv("BOT_TELEGRAM_TOKEN") != "" ||
 			os.Getenv("BOT_ALLOWED_CHAT_ID") != "" ||
 			os.Getenv("BOT_ENABLED") != "" ||
@@ -153,43 +144,39 @@ func NewManager() *Manager {
 			os.Getenv("SCANNER_BULK_TIMEOUT_MINUTES") != "" ||
 			os.Getenv("SCANNER_MEMORY_MB") != "" ||
 			os.Getenv("SCANNER_PIDS_LIMIT") != "",
+		DockerHostsSet: os.Getenv("DOCKER_HOSTS") != "",
+		DokploySet:     os.Getenv("DOKPLOY_CONFIGS") != "",
+		CoolifySet:     os.Getenv("COOLIFY_CONFIGS") != "",
+		ReadOnlySet:    os.Getenv("READONLY_MODE") != "",
+		AuthSet: os.Getenv("JWT_SECRET") != "" ||
+			os.Getenv("ADMIN_USERNAME") != "" ||
+			os.Getenv("ADMIN_PASSWORD") != "",
 	}
-
-	// Load env-based config using existing parsers.
-	envConfig := NewConfig()
 
 	m := &Manager{
 		filePath:    filePath,
 		envSnapshot: envSnapshot,
-		envConfig:   envConfig,
+		envConfig:   NewConfig(),
+		envOIDC:     oidcFromEnv(),
 	}
-
-	// Load file config (if it exists).
 	m.fileConfig = m.loadFile()
-
-	// Merge and compute sources.
+	// Under env auth the file's old admin was ignored, and stays so: moving
+	// it into the users would let a replaced login sign in again.
+	if !envSnapshot.AuthSet && m.fileConfig.Auth != nil && migrateLegacyAdmin(m.fileConfig.Auth) {
+		if err := m.persist(); err != nil {
+			log.Printf("config: failed to persist admin user migration (will retry next start): %v", err)
+		}
+	}
+	// Fold a legacy single WebhookURL into a webhook channel once, transparently,
+	// so existing configs keep working with zero user action.
+	if m.fileConfig.Alerts != nil && migrateAlertChannels(m.fileConfig.Alerts) {
+		if err := m.persist(); err != nil {
+			log.Printf("config: failed to persist alert channel migration (will retry next start): %v", err)
+		}
+	}
 	m.merged, m.sources = m.merge()
 
 	return m
-}
-
-func (m *Manager) UpdateBotConfig(bot *FileBotConfig) error {
-	m.mu.Lock()
-
-	if m.envSnapshot.BotSet {
-		m.mu.Unlock()
-		return fmt.Errorf("%w: bot is configured via environment variables and cannot be changed from the UI", ErrEnvironmentConfigured)
-	}
-
-	oldBot := m.fileConfig.Bot
-	m.fileConfig.Bot = bot
-	if err := m.persist(); err != nil {
-		m.fileConfig.Bot = oldBot
-		m.mu.Unlock()
-		return err
-	}
-	m.remerge()
-	return nil
 }
 
 // Config returns the current merged config (thread-safe).
@@ -206,7 +193,13 @@ func (m *Manager) Sources() ConfigSources {
 	return m.sources
 }
 
-// FileConfigSnapshot returns the current file config (for reading stored secrets).
+// ConfigFilePath returns the path of the JSON config file. The path is fixed
+// at construction and never changes, so no locking is needed.
+func (m *Manager) ConfigFilePath() string {
+	return m.filePath
+}
+
+// FileConfig returns the current file config (for reading stored secrets).
 func (m *Manager) FileConfigSnapshot() FileConfig {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -246,9 +239,41 @@ func (m *Manager) EnvCoolifyHostNames() map[string]bool {
 	return names
 }
 
+// EnvDokployHostNames returns the set of Dokploy host names defined via env vars.
+func (m *Manager) EnvDokployHostNames() map[string]bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	names := make(map[string]bool)
+	if m.envSnapshot.DokploySet {
+		for _, h := range m.envConfig.DokployHosts {
+			names[h.HostName] = true
+		}
+	}
+	return names
+}
+
+var ErrStaleRevision = errors.New("hosts changed since they were read; fetch settings again and retry")
+
+// HostsRevision is a content hash of a merged host list. Clients echo it back
+// on writes so a concurrent edit is rejected instead of silently overwritten.
+// Hashing the merged list lets the settings handler derive it from the same
+// Config it serves, so the list and revision in one response always agree.
+func HostsRevision[T any](hosts []T) string {
+	b, _ := json.Marshal(hosts)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
 // UpdateDockerHosts updates the file-defined Docker hosts.
-func (m *Manager) UpdateDockerHosts(hosts []DockerHost) error {
+// Rejects any host names that collide with env-defined hosts, and a non-empty
+// ifRevision that no longer matches the stored list.
+func (m *Manager) UpdateDockerHosts(hosts []DockerHost, ifRevision string) error {
 	m.mu.Lock()
+
+	if ifRevision != "" && ifRevision != HostsRevision(m.merged.DockerHosts) {
+		m.mu.Unlock()
+		return ErrStaleRevision
+	}
 
 	if m.envSnapshot.DockerHostsSet {
 		envNames := make(map[string]bool)
@@ -270,17 +295,23 @@ func (m *Manager) UpdateDockerHosts(hosts []DockerHost) error {
 		m.mu.Unlock()
 		return err
 	}
-	m.remerge()
+	m.remerge() // unlocks m.mu before firing callbacks
 	return nil
 }
 
 // UpdateCoolifyHosts updates the file-defined Coolify hosts.
-func (m *Manager) UpdateCoolifyHosts(hosts []CoolifyHostConfig) error {
+// Rejects any host names that collide with env-defined hosts.
+func (m *Manager) UpdateCoolifyHosts(hosts []CoolifyHostConfig, ifRevision string) error {
 	if err := validateCoolifyHosts(hosts); err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrInvalidCoolifyHost, err)
+	}
+	m.mu.Lock()
+
+	if ifRevision != "" && ifRevision != HostsRevision(m.merged.CoolifyHosts) {
+		m.mu.Unlock()
+		return ErrStaleRevision
 	}
 
-	m.mu.Lock()
 	if m.envSnapshot.CoolifySet {
 		envNames := make(map[string]bool)
 		for _, h := range m.envConfig.CoolifyHosts {
@@ -301,78 +332,42 @@ func (m *Manager) UpdateCoolifyHosts(hosts []CoolifyHostConfig) error {
 		m.mu.Unlock()
 		return err
 	}
-	m.remerge()
+	m.remerge() // unlocks m.mu before firing callbacks
 	return nil
 }
 
-func validateCoolifyHosts(hosts []CoolifyHostConfig) error {
-	seen := make(map[string]struct{}, len(hosts))
-	for _, h := range hosts {
-		hostName := strings.TrimSpace(h.HostName)
-		if hostName == "" {
-			return fmt.Errorf("coolify host name cannot be empty")
+// UpdateDokployHosts updates the file-defined Dokploy hosts.
+// Rejects any host names that collide with env-defined hosts.
+func (m *Manager) UpdateDokployHosts(hosts []DokployHostConfig, ifRevision string) error {
+	m.mu.Lock()
+
+	if ifRevision != "" && ifRevision != HostsRevision(m.merged.DokployHosts) {
+		m.mu.Unlock()
+		return ErrStaleRevision
+	}
+
+	if m.envSnapshot.DokploySet {
+		envNames := make(map[string]bool)
+		for _, h := range m.envConfig.DokployHosts {
+			envNames[h.HostName] = true
 		}
-		if _, exists := seen[hostName]; exists {
-			return fmt.Errorf("duplicate coolify host name: %q", hostName)
-		}
-		seen[hostName] = struct{}{}
-		if err := validateCoolifyAPIURL(h.APIURL); err != nil {
-			return fmt.Errorf("invalid API URL for host %q: %w", hostName, err)
+		for _, h := range hosts {
+			if envNames[h.HostName] {
+				m.mu.Unlock()
+				return fmt.Errorf("%w: dokploy host %q is defined via environment variable and cannot be managed from the UI", ErrEnvironmentConfigured, h.HostName)
+			}
 		}
 	}
+
+	oldDokployHosts := m.fileConfig.DokployHosts
+	m.fileConfig.DokployHosts = hosts
+	if err := m.persist(); err != nil {
+		m.fileConfig.DokployHosts = oldDokployHosts
+		m.mu.Unlock()
+		return err
+	}
+	m.remerge() // unlocks m.mu before firing callbacks
 	return nil
-}
-
-func validateCoolifyAPIURL(raw string) error {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("invalid API URL: %w", err)
-	}
-
-	allowInsecureHTTP := os.Getenv("COOLIFY_ALLOW_INSECURE_HTTP") == "true"
-	if parsed.Scheme != "https" && !(allowInsecureHTTP && parsed.Scheme == "http") {
-		return fmt.Errorf("invalid API URL scheme: only https is allowed by default (set COOLIFY_ALLOW_INSECURE_HTTP=true to allow http)")
-	}
-
-	hostname := parsed.Hostname()
-	if hostname == "" {
-		return fmt.Errorf("invalid API URL host")
-	}
-
-	if ip := net.ParseIP(hostname); ip != nil {
-		if isPrivateOrLocalIP(ip) {
-			return fmt.Errorf("API URL host is not allowed")
-		}
-		return nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	resolved, err := net.DefaultResolver.LookupIPAddr(ctx, hostname)
-	if err != nil {
-		return fmt.Errorf("failed to resolve API URL host: %w", err)
-	}
-	if len(resolved) == 0 {
-		return fmt.Errorf("failed to resolve API URL host")
-	}
-	for _, addr := range resolved {
-		if isPrivateOrLocalIP(addr.IP) {
-			return fmt.Errorf("API URL host resolves to a private/local address")
-		}
-	}
-
-	return nil
-}
-
-func isPrivateOrLocalIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	if ip.IsLoopback() || ip.IsLinkLocalMulticast() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
-		return true
-	}
-	return ip.IsPrivate()
 }
 
 // UpdateReadOnly updates the read-only setting in the file config.
@@ -391,11 +386,13 @@ func (m *Manager) UpdateReadOnly(readOnly bool) error {
 		m.mu.Unlock()
 		return err
 	}
-	m.remerge()
+	m.remerge() // unlocks m.mu before firing callbacks
 	return nil
 }
 
 // UpdateAuth applies a mutation function to the current file auth config atomically.
+// The mutate function receives the current auth config (or a new empty one) and
+// should return the modified config to persist, or an error to abort.
 func (m *Manager) UpdateAuth(mutate func(current *FileAuthConfig) (*FileAuthConfig, error)) error {
 	m.mu.Lock()
 
@@ -403,17 +400,29 @@ func (m *Manager) UpdateAuth(mutate func(current *FileAuthConfig) (*FileAuthConf
 		m.mu.Unlock()
 		return fmt.Errorf("%w: auth is configured via environment variables and cannot be changed from the UI", ErrEnvironmentConfigured)
 	}
+	return m.updateAuthLocked(mutate)
+}
 
+// updateAuthLocked is UpdateAuth without the env check. Callers must hold the
+// write lock, which it releases.
+func (m *Manager) updateAuthLocked(mutate func(current *FileAuthConfig) (*FileAuthConfig, error)) error {
 	oldAuth := m.fileConfig.Auth
+	// Clone to prevent mutate from modifying the live config in-place.
 	current := &FileAuthConfig{}
 	if oldAuth != nil {
 		*current = *oldAuth
+		current.Users = slices.Clone(oldAuth.Users)
 	}
 
 	updated, err := mutate(current)
 	if err != nil {
 		m.mu.Unlock()
 		return err
+	}
+	// Under env auth the file's admin fields are ignored by every version,
+	// so they are left as they are.
+	if updated != nil && !m.envSnapshot.AuthSet {
+		mirrorLegacyAdmin(updated)
 	}
 
 	m.fileConfig.Auth = updated
@@ -422,27 +431,32 @@ func (m *Manager) UpdateAuth(mutate func(current *FileAuthConfig) (*FileAuthConf
 		m.mu.Unlock()
 		return err
 	}
-	m.remerge()
+	m.remerge() // unlocks m.mu before firing callbacks
 	return nil
 }
 
-// UpdateScannerConfig updates the scanner configuration in the file config.
-func (m *Manager) UpdateScannerConfig(scanner *FileScannerConfig) error {
+// UpdateAPITokens applies a mutation function to the stored API tokens
+// atomically. Tokens live only in the file config (never env), so no remerge
+// is needed — readers access them through FileConfigSnapshot.
+func (m *Manager) UpdateAPITokens(mutate func(current []APIToken) ([]APIToken, error)) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	if m.envSnapshot.ScannerSet {
-		m.mu.Unlock()
-		return fmt.Errorf("%w: scanner is configured via environment variables and cannot be changed from the UI", ErrEnvironmentConfigured)
-	}
+	// Clone to prevent mutate from modifying the live config in-place.
+	current := make([]APIToken, len(m.fileConfig.APITokens))
+	copy(current, m.fileConfig.APITokens)
 
-	oldScanner := m.fileConfig.Scanner
-	m.fileConfig.Scanner = scanner
-	if err := m.persist(); err != nil {
-		m.fileConfig.Scanner = oldScanner
-		m.mu.Unlock()
+	updated, err := mutate(current)
+	if err != nil {
 		return err
 	}
-	m.remerge()
+
+	old := m.fileConfig.APITokens
+	m.fileConfig.APITokens = updated
+	if err := m.persist(); err != nil {
+		m.fileConfig.APITokens = old
+		return err
+	}
 	return nil
 }
 
@@ -450,11 +464,6 @@ func (m *Manager) UpdateScannerConfig(scanner *FileScannerConfig) error {
 func (m *Manager) merge() (*Config, ConfigSources) {
 	cfg := &Config{}
 	sources := ConfigSources{}
-
-	// Preserve vps-monitor specific fields from env config
-	cfg.Hostname = m.envConfig.Hostname
-	cfg.Alerts = m.envConfig.Alerts
-	cfg.Stats = m.envConfig.Stats
 
 	// Docker hosts: env hosts + file hosts combined. Env hosts win on name collision.
 	envDockerNames := make(map[string]bool)
@@ -470,7 +479,7 @@ func (m *Manager) merge() (*Config, ConfigSources) {
 		}
 	}
 	if len(cfg.DockerHosts) == 0 {
-		cfg.DockerHosts = []DockerHost{{Name: "local", Host: "unix:///var/run/docker.sock"}}
+		cfg.DockerHosts = []DockerHost{DefaultLocalHost()}
 		sources.DockerHosts = SourceDefault
 	} else if m.envSnapshot.DockerHostsSet && len(m.fileConfig.DockerHosts) > 0 {
 		sources.DockerHosts = SourceMixed
@@ -503,7 +512,29 @@ func (m *Manager) merge() (*Config, ConfigSources) {
 		sources.CoolifyHosts = SourceFile
 	}
 
-	// Read-only
+	// Dokploy hosts: same merge strategy.
+	envDokployNames := make(map[string]bool)
+	if m.envSnapshot.DokploySet {
+		for _, h := range m.envConfig.DokployHosts {
+			cfg.DokployHosts = append(cfg.DokployHosts, h)
+			envDokployNames[h.HostName] = true
+		}
+	}
+	for _, h := range m.fileConfig.DokployHosts {
+		if !envDokployNames[h.HostName] {
+			cfg.DokployHosts = append(cfg.DokployHosts, h)
+		}
+	}
+	if len(cfg.DokployHosts) == 0 {
+		sources.DokployHosts = SourceDefault
+	} else if m.envSnapshot.DokploySet && len(m.fileConfig.DokployHosts) > 0 {
+		sources.DokployHosts = SourceMixed
+	} else if m.envSnapshot.DokploySet {
+		sources.DokployHosts = SourceEnv
+	} else {
+		sources.DokployHosts = SourceFile
+	}
+
 	if m.envSnapshot.ReadOnlySet {
 		cfg.ReadOnly = m.envConfig.ReadOnly
 		sources.ReadOnly = SourceEnv
@@ -515,7 +546,7 @@ func (m *Manager) merge() (*Config, ConfigSources) {
 		sources.ReadOnly = SourceDefault
 	}
 
-	// Auth
+	// Auth — stored in file config, env handled by auth.NewService() directly.
 	if m.envSnapshot.AuthSet {
 		sources.Auth = SourceEnv
 	} else if m.fileConfig.Auth != nil {
@@ -523,7 +554,17 @@ func (m *Manager) merge() (*Config, ConfigSources) {
 	} else {
 		sources.Auth = SourceDefault
 	}
+	if m.envOIDC != nil {
+		sources.OIDC = SourceEnv
+	} else if m.fileConfig.Auth != nil && m.fileConfig.Auth.OIDC != nil {
+		sources.OIDC = SourceFile
+	} else {
+		sources.OIDC = SourceDefault
+	}
 
+	cfg.Hostname = m.envConfig.Hostname
+	cfg.Alerts = m.envConfig.Alerts
+	cfg.Stats = m.envConfig.Stats
 	cfg.Bot = m.envConfig.Bot
 	if fc := m.fileConfig.Bot; fc != nil {
 		if fc.Enabled != nil {
@@ -628,7 +669,10 @@ func (m *Manager) merge() (*Config, ConfigSources) {
 }
 
 // remerge re-merges config then unlocks the mutex before firing callbacks.
-// Callers must hold the write lock. The lock is released by this function.
+// Callers must hold the write lock. The lock is released by this function;
+// callers must NOT use defer m.mu.Unlock().
+// Uses a generation counter to drop stale callbacks when a newer update
+// has already been applied.
 func (m *Manager) remerge() {
 	m.generation++
 	gen := m.generation
@@ -637,19 +681,20 @@ func (m *Manager) remerge() {
 	cbs := make([]func(*Config), len(m.onChange))
 	copy(cbs, m.onChange)
 	m.mu.Unlock()
-
-	m.mu.RLock()
-	if m.generation != gen {
-		m.mu.RUnlock()
-		return
-	}
 	for _, fn := range cbs {
+		m.mu.RLock()
+		stale := m.generation != gen
+		m.mu.RUnlock()
+		if stale {
+			return
+		}
 		fn(cfg)
 	}
-	m.mu.RUnlock()
 }
 
-// loadFile reads the config file from disk.
+// loadFile reads the config file from disk. Returns empty FileConfig if file
+// doesn't exist. Fatals on read errors or invalid JSON to prevent silently
+// dropping file-based settings (including auth).
 func (m *Manager) loadFile() FileConfig {
 	data, err := os.ReadFile(m.filePath)
 	if err != nil {
@@ -678,6 +723,7 @@ func (m *Manager) persist() error {
 		return fmt.Errorf("failed to create config directory %s: %w", dir, err)
 	}
 
+	// Write to temp file then rename for atomic update.
 	tmp := m.filePath + ".tmp"
 	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		os.Remove(tmp)

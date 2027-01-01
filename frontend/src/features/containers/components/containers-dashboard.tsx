@@ -1,78 +1,82 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { DateRange } from "react-day-picker";
-import { toast } from "sonner";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import {
-	removeContainer,
-	restartContainer,
-	startContainer,
-	stopContainer,
-} from "../api/container-actions";
-import type { GetContainersResponse } from "../api/get-containers";
-import { useContainersDashboardUrlState } from "../hooks/use-containers-dashboard-url-state";
-import { useContainersQuery } from "../hooks/use-containers-query";
-import { useSystemStats } from "../hooks/use-system-stats";
-import type { ContainerInfo } from "../types";
+import { Button } from "@/design-system/components/Button";
+import { Skeleton } from "@/design-system/components/Skeleton";
 import { ContainerDetailsSheet } from "./container-details-sheet";
-import type {
-	ContainerActionType,
-	GroupByOption,
-	SortColumn,
-	SortDirection,
-	StatsInterval,
-} from "./container-utils";
+import { BulkActions, selectionKey } from "./bulk-actions";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type { GetContainersResponse } from "../api/get-containers";
+import { useContainerActions } from "../hooks/use-container-actions";
+import { useCollapsedGroups } from "../hooks/use-collapsed-groups";
+import { useCollectionHealth } from "../hooks/use-collection-health";
+import { useContainerStats } from "../hooks/use-container-stats";
+import { useContainersDashboardUrlState } from "../hooks/use-containers-dashboard-url-state";
+import { useDeleteHistoryContainer } from "../hooks/use-delete-history-container";
+import { useHistoryContainers } from "../hooks/use-history-containers";
+import { useHistoryStatus } from "../hooks/use-history-status";
+import { useHostsStats } from "../hooks/use-hosts-stats";
+import { useLiveContainersQuery } from "../hooks/use-live-containers-query";
+import { useSystemUsageHistory } from "../hooks/use-stats-history";
+import { useSystemStats } from "../hooks/use-system-stats";
+import { useTableColumns } from "../hooks/use-table-columns";
+import type { ContainerInfo, ContainerStatsMap } from "../types";
+import { collectionProblems } from "./collection-health";
+import { ConfirmActionDialog } from "./confirm-action-dialog";
 import {
-	formatContainerName,
-	getHistoricalValue,
-	getInitialStateCounts,
+	countContainerStates,
+	DEFAULT_STATE_FILTER,
+	getContainerUrlIdentifier,
 	groupByCompose,
+	REMOVED_STATE,
+	selectVisibleContainers,
+	sortContainers,
+	synthesizeRemovedContainers,
 } from "./container-utils";
 import { ContainersLogsSheet } from "./containers-logs-sheet";
 import { ContainersPagination } from "./containers-pagination";
-import { ContainersStateSummary } from "./containers-state-summary";
-import { ContainersSummaryCards } from "./containers-summary-cards";
 import { ContainersTable } from "./containers-table";
 import { ContainersToolbar } from "./containers-toolbar";
+import { DashboardHeader } from "./dashboard-header";
+import type { PurgeHistoryTarget } from "./purge-history-dialog";
+import { PurgeHistoryDialog } from "./purge-history-dialog";
+
+// A stable fallback, so memos keyed on the list don't rerun while it loads.
+const NO_CONTAINERS: ContainerInfo[] = [];
+const NO_STATS: ContainerStatsMap = {};
 
 export function ContainersDashboard() {
 	const queryClient = useQueryClient();
-	const { data, error, isError, isFetching, isLoading, refetch } =
-		useContainersQuery();
-	const { data: systemStats } = useSystemStats();
+	const { data, error, isError, isFetching, isLoading, dataUpdatedAt, refetch } =
+		useLiveContainersQuery();
+	const stats = useSystemStats();
+	const systemStats = stats.data;
+	const systemHistory = useSystemUsageHistory(systemStats?.usage);
+	const { statsMap, statsHistory } = useContainerStats();
 
-	const containers = data?.containers ?? [];
-	const isReadOnly = data?.readOnly ?? false;
+	const containers = data?.containers ?? NO_CONTAINERS;
+	const isReadOnly = !data || isError || data.readOnly;
 	const hosts = data?.hosts ?? [];
 	const hostErrors = data?.hostErrors ?? [];
-
-	const hostInfo = useMemo(
-		() => ({
-			hostname: systemStats?.hostInfo.hostname ?? "Loading...",
-			os: systemStats?.hostInfo.platform ?? "Unknown",
-			kernel: systemStats?.hostInfo.kernelVersion ?? "Unknown",
-		}),
-		[systemStats],
+	const { data: hostsStatsData } = useHostsStats(hosts.length > 1);
+	const { data: collectionHealth } = useCollectionHealth();
+	const collectionIssues = useMemo(
+		() => collectionProblems(collectionHealth, { includeHosts: false }),
+		[collectionHealth],
 	);
 
-	const systemUsage = useMemo(
-		() => ({
-			cpu: Math.round(systemStats?.usage.cpuPercent ?? 0),
-			memory: Math.round(systemStats?.usage.memoryPercent ?? 0),
-			disk: Math.round(systemStats?.usage.diskPercent ?? 0),
-		}),
-		[systemStats],
+	// Containers that were removed but still have stored logs show up as an extra
+	// dashboard state. Without log persistence there is nothing to synthesize.
+	const history = useHistoryStatus();
+	const isHistoryEnabled = history.data?.enabled === true;
+	const stored = useHistoryContainers(isHistoryEnabled);
+	const storedContainers = stored.data;
+	const removedContainers = useMemo(
+		() =>
+			isHistoryEnabled && storedContainers
+				? synthesizeRemovedContainers(storedContainers, containers)
+				: [],
+		[isHistoryEnabled, storedContainers, containers],
 	);
 
 	const {
@@ -82,14 +86,11 @@ export function ContainersDashboard() {
 		setStateFilter,
 		hostFilter,
 		setHostFilter,
+		sortKey,
 		sortDirection,
-		setSortDirection,
-		sortBy,
-		setSortBy,
+		setSort,
 		groupBy,
 		setGroupBy,
-		statsInterval,
-		setStatsInterval,
 		dateRange,
 		setDateRange,
 		clearDateRange,
@@ -97,29 +98,35 @@ export function ContainersDashboard() {
 		setPageSize,
 		page,
 		setPage,
-		expandedGroups,
-		setExpandedGroups,
 	} = useContainersDashboardUrlState();
+	const { hiddenColumns, toggleColumn } = useTableColumns();
+	const { collapsedGroups, toggleGroup, setCollapsedGroups } =
+		useCollapsedGroups();
 	const [selectedContainer, setSelectedContainer] =
 		useState<ContainerInfo | null>(null);
-	const [isLogsSheetOpen, setIsLogsSheetOpen] = useState(false);
-	const [isDetailsSheetOpen, setIsDetailsSheetOpen] = useState(false);
-	const [detailsContainer, setDetailsContainer] =
-		useState<ContainerInfo | null>(null);
-	const [selectedContainerIds, setSelectedContainerIds] = useState<string[]>(
-		[],
+	const [details, setDetails] = useState<ContainerInfo | null>(null);
+    const [selection, setSelection] = useState<string[]>([]);
+    const toggle = (key: string) => setSelection(prev => prev.includes(key) ? prev.filter(id => id !== key) : [...prev, key]);
+    const [isLogsSheetOpen, setIsLogsSheetOpen] = useState(false);
+	const [purgeTarget, setPurgeTarget] = useState<PurgeHistoryTarget | null>(
+		null,
 	);
-	const [pendingAction, setPendingAction] = useState<{
-		id: string;
-		type: ContainerActionType;
-	} | null>(null);
-	const [confirmAction, setConfirmAction] = useState<{
-		type: Extract<ContainerActionType, "stop" | "remove">;
-		containers: ContainerInfo[];
-		clearSelectionOnConfirm?: boolean;
-	} | null>(null);
+	const purgeHistory = useDeleteHistoryContainer();
 
-	// Helper function to check if a container matches filters
+	const {
+		pendingActions,
+		pendingComposeActions,
+		confirmAction,
+		isConfirmActionPending,
+		startContainerAction,
+		stopContainerAction,
+		restartContainerAction,
+		deleteContainerAction,
+		composeAction,
+		confirmPendingAction,
+		handleConfirmDialogOpenChange,
+	} = useContainerActions(refetch);
+
 	const matchesFilters = useMemo(() => {
 		const normalizedSearch = searchTerm.trim().toLowerCase();
 
@@ -155,70 +162,53 @@ export function ContainersDashboard() {
 		};
 	}, [searchTerm, hostFilter, dateRange, stateFilter]);
 
-	const availableStates = useMemo(() => {
-		const unique = new Set<string>();
-		containers.forEach((container) => {
-			if (container.state) {
-				unique.add(container.state.toLowerCase());
-			}
-		});
-		return Array.from(unique).sort();
-	}, [containers]);
-
-	const getSortValue = useCallback(
-		(container: ContainerInfo, column: SortColumn): number | string => {
-			switch (column) {
-				case "name":
-					return formatContainerName(container.names).toLowerCase();
-				case "state":
-					return container.state.toLowerCase();
-				case "uptime":
-					return Date.now() - (container.created * 1000);
-				case "created":
-					return container.created;
-				case "cpu":
-					return getHistoricalValue(container, statsInterval, "cpu") ?? -1;
-				case "ram":
-					return getHistoricalValue(container, statsInterval, "memory") ?? -1;
-				default:
-					return container.created;
-			}
-		},
-		[statsInterval],
-	);
+	// Keeps non-usage sorts from re-running on every stats tick.
+	const sortStats =
+		sortKey === "cpu" || sortKey === "memory" ? statsMap : NO_STATS;
 
 	const filteredContainers = useMemo(() => {
-		const filtered = containers.filter((container) =>
+		const filtered = selectVisibleContainers(
+			containers,
+			removedContainers,
+			stateFilter,
+		).filter((container) =>
 			matchesFilters(container, { includeStateFilter: true }),
 		);
 
-		return filtered.sort((a, b) => {
-			const aValue = getSortValue(a, sortBy);
-			const bValue = getSortValue(b, sortBy);
-
-			if (typeof aValue === "string" && typeof bValue === "string") {
-				return sortDirection === "desc"
-					? bValue.localeCompare(aValue)
-					: aValue.localeCompare(bValue);
-			}
-
-			return sortDirection === "desc"
-				? (bValue as number) - (aValue as number)
-				: (aValue as number) - (bValue as number);
-		});
-	}, [containers, getSortValue, matchesFilters, sortBy, sortDirection]);
+		return sortContainers(filtered, sortKey, sortDirection, sortStats);
+	}, [
+		containers,
+		removedContainers,
+		stateFilter,
+		matchesFilters,
+		sortKey,
+		sortDirection,
+		sortStats,
+	]);
 
 	const totalPages =
 		filteredContainers.length === 0
 			? 1
 			: Math.ceil(filteredContainers.length / pageSize);
 
+	const removedView = stateFilter === REMOVED_STATE;
+	const historyQuery = isHistoryEnabled ? stored : history;
+	const waitingForHistory = removedView && historyQuery.isPending;
+	const historyFailed = removedView && historyQuery.isError;
+	const unavailable = hostErrors.length > 0 && (hostFilter === "all"
+		? hostErrors.length >= hosts.length
+		: hostErrors.some((issue) => issue.host === hostFilter));
+	const inventoryPending = isLoading || (Boolean(data) && waitingForHistory);
+	const inventoryFailed = !data && isError;
+	// An incomplete response cannot establish that a bookmarked page is invalid.
+	const canClamp = Boolean(data) && !isError && !waitingForHistory && !historyFailed &&
+		hostErrors.length === 0 && groupBy !== "compose";
+
 	useEffect(() => {
-		const nextPage = Math.max(1, totalPages);
-		if (page > nextPage && page !== nextPage) {
-			setPage(nextPage);
+		if (canClamp && page > totalPages) {
+			setPage(totalPages);
 		}
-	}, [page, totalPages, setPage]);
+	}, [canClamp, page, totalPages, setPage]);
 
 	const startIndex = filteredContainers.length ? (page - 1) * pageSize + 1 : 0;
 	const endIndex = filteredContainers.length
@@ -230,136 +220,47 @@ export function ContainersDashboard() {
 		return filteredContainers.slice(offset, offset + pageSize);
 	}, [filteredContainers, page, pageSize]);
 
+	// Groups span the whole list: paging would split a project across pages.
 	const groupedItems = useMemo(() => {
 		if (groupBy !== "compose") {
 			return null;
 		}
-		return groupByCompose(pageItems, sortDirection);
-	}, [pageItems, groupBy, sortDirection]);
+		return groupByCompose(filteredContainers);
+	}, [filteredContainers, groupBy]);
 
-	const stateCounts = useMemo(() => {
-		const counts = getInitialStateCounts();
+	// Filter by host, search, and date - but NOT by state filter
+	// This way state counts reflect the current host selection
+	const stateCounts = useMemo(
+		() =>
+			countContainerStates(containers, removedContainers, (container) =>
+				Boolean(matchesFilters(container, { includeStateFilter: false })),
+			),
+		[containers, removedContainers, matchesFilters],
+	);
 
-		// Filter by host, search, and date - but NOT by state filter
-		// This way state counts reflect the current host selection
-		containers.forEach((container) => {
-			if (matchesFilters(container, { includeStateFilter: false })) {
-				const state = container.state.toLowerCase();
-				if (state === "running") counts.running++;
-				else if (state === "exited") counts.exited++;
-				else if (state === "paused") counts.paused++;
-				else if (state === "restarting") counts.restarting++;
-				else if (state === "dead") counts.dead++;
-				else counts.other++;
-			}
-		});
+	// Grouping is a view preference, not a filter: it never hides a row.
+	const hasActiveFilters =
+		searchTerm.trim() !== "" ||
+		stateFilter !== DEFAULT_STATE_FILTER ||
+		hostFilter !== "all" ||
+		dateRange !== undefined;
 
-		return counts;
-	}, [containers, matchesFilters]);
-
-	const executeAction = async (
-		actionType: ContainerActionType,
-		container: ContainerInfo,
-	) => {
-		setPendingAction({ id: container.id, type: actionType });
-		try {
-			let result: Awaited<ReturnType<typeof startContainer>> | null = null;
-			switch (actionType) {
-				case "start":
-					result = await startContainer(container.id, container.host);
-					break;
-				case "stop":
-					result = await stopContainer(container.id, container.host);
-					break;
-				case "restart":
-					result = await restartContainer(container.id, container.host);
-					break;
-				case "remove":
-					result = await removeContainer(container.id, container.host);
-					break;
-				default:
-					return;
-			}
-			if (result?.message) {
-				if (result.isPending) {
-					toast.info(result.message);
-				} else {
-					toast.success(result.message);
-				}
-			}
-			await refetch();
-		} catch (error) {
-			if (error instanceof Error) {
-				toast.error(error.message);
-			} else {
-				toast.error("Unexpected error while performing container action.");
-			}
-		} finally {
-			setPendingAction(null);
-		}
-	};
-
-	const handleConfirmAction = async () => {
-		if (!confirmAction) return;
-		const { type, containers, clearSelectionOnConfirm } = confirmAction;
-		for (const container of containers) {
-			await executeAction(type, container);
-		}
-		if (clearSelectionOnConfirm) {
-			setSelectedContainerIds([]);
-		}
-		setConfirmAction(null);
-	};
-
-	const handleConfirmDialogOpenChange = (open: boolean) => {
-		if (!open) {
-			setConfirmAction(null);
-		}
-	};
-
-	const handleSearchChange = (value: string) => {
-		setSearchTerm(value);
-	};
-
-	const handleStateFilterChange = (value: string) => {
-		setStateFilter(value);
-	};
-
-	const handleHostFilterChange = (value: string) => {
-		setHostFilter(value);
-	};
-
-	const handleSortDirectionChange = (direction: SortDirection) => {
-		setSortDirection(direction);
-	};
-
-	const handleSortByChange = (value: SortColumn) => {
-		setSortBy(value);
-	};
-
-	const handleGroupByChange = (value: GroupByOption) => {
-		setGroupBy(value);
-	};
-
-	const handleStatsIntervalChange = (value: StatsInterval) => {
-		setStatsInterval(value);
-	};
-
-	const handleDateRangeChange = (range: DateRange | undefined) => {
-		setDateRange(range);
-	};
-
-	const handleDateRangeClear = () => {
+	const clearFilters = useCallback(() => {
+		setSearchTerm("");
+		setStateFilter(DEFAULT_STATE_FILTER);
+		setHostFilter("all");
 		clearDateRange();
-	};
+	}, [setSearchTerm, setStateFilter, setHostFilter, clearDateRange]);
 
-	const handlePageSizeChange = (size: number) => {
-		setPageSize(size);
-	};
-
-	const handlePageChange = (nextPage: number) => {
-		setPage(nextPage);
-	};
+	// Read the open container from the live list so a crash or restart shows
+	// in the sheet. A removed one keeps its last known state.
+	const sheetContainer =
+		(selectedContainer &&
+			containers.find(
+				(c) =>
+					c.id === selectedContainer.id && c.host === selectedContainer.host,
+			)) ??
+		selectedContainer;
 
 	const handleViewLogs = (container: ContainerInfo) => {
 		setSelectedContainer(container);
@@ -373,16 +274,12 @@ export function ContainersDashboard() {
 		}
 	};
 
-	const handleViewStats = (container: ContainerInfo) => {
-		setDetailsContainer(container);
-		setIsDetailsSheetOpen(true);
-	};
-
-	const handleDetailsSheetOpenChange = (open: boolean) => {
-		setIsDetailsSheetOpen(open);
-		if (!open) {
-			setDetailsContainer(null);
-		}
+	const handleConfirmPurge = () => {
+		if (!purgeTarget) return;
+		purgeHistory.mutate(
+			{ name: purgeTarget.name, host: purgeTarget.host },
+			{ onSettled: () => setPurgeTarget(null) },
+		);
 	};
 
 	const handleContainerRecreated = async (newContainerId: string) => {
@@ -403,337 +300,217 @@ export function ContainersDashboard() {
 		}
 	};
 
-	const handleStartContainer = (container: ContainerInfo) => {
-		void executeAction("start", container);
-	};
-
-	const handleStopContainer = (container: ContainerInfo) => {
-		setConfirmAction({ type: "stop", containers: [container] });
-	};
-
-	const handleRestartContainer = (container: ContainerInfo) => {
-		void executeAction("restart", container);
-	};
-
-	const handleDeleteContainer = (container: ContainerInfo) => {
-		setConfirmAction({ type: "remove", containers: [container] });
-	};
-
-	const handleToggleSelect = (id: string) => {
-		setSelectedContainerIds((current) =>
-			current.includes(id)
-				? current.filter((value) => value !== id)
-				: [...current, id],
-		);
-	};
-
-	const handleSelectAll = () => {
-		if (selectedContainerIds.length === pageItems.length) {
-			setSelectedContainerIds([]);
-			return;
-		}
-
-		setSelectedContainerIds(pageItems.map((container) => container.id));
-	};
-
-	const handleToggleGroup = (project: string) => {
-		setExpandedGroups(
-			expandedGroups.includes(project)
-				? expandedGroups.filter((value) => value !== project)
-				: [...expandedGroups, project],
-		);
-	};
-
-	const handleBatchAction = async (action: ContainerActionType) => {
-		const selectedContainers = containers.filter((container) =>
-			selectedContainerIds.includes(container.id),
-		);
-
-		if (
-			(action === "stop" || action === "remove") &&
-			selectedContainers.length > 0
-		) {
-			setConfirmAction({
-				type: action,
-				containers: selectedContainers,
-				clearSelectionOnConfirm: true,
-			});
-			return;
-		}
-
-		for (const container of selectedContainers) {
-			await executeAction(action, container);
-		}
-
-		setSelectedContainerIds([]);
-	};
-
-	useEffect(() => {
-		setSelectedContainerIds((current) => {
-			const nextSelectedIds = current.filter((id) =>
-				pageItems.some((container) => container.id === id),
-			);
-			return nextSelectedIds.length === current.length
-				? current
-				: nextSelectedIds;
-		});
-	}, [pageItems]);
-
-	const confirmActionTitle =
-		confirmAction?.type === "stop"
-			? confirmAction.containers.length === 1
-				? "Stop container?"
-				: "Stop containers?"
-			: confirmAction?.type === "remove"
-				? confirmAction.containers.length === 1
-					? "Remove container?"
-					: "Remove containers?"
-				: "";
-
-	const confirmActionDescription =
-		confirmAction?.type === "stop"
-			? confirmAction.containers.length === 1
-				? "Stopping a container will terminate its running processes."
-				: `Stopping ${confirmAction.containers.length} containers will terminate their running processes.`
-			: confirmAction?.type === "remove"
-				? confirmAction.containers.length === 1
-					? "Removing a container will permanently delete it and its resources. This action cannot be undone."
-					: `Removing ${confirmAction.containers.length} containers will permanently delete them and their resources. This action cannot be undone.`
-				: "";
-
-	const confirmActionButtonLabel = confirmAction
-		? confirmAction.type === "stop"
-			? confirmAction.containers.length === 1
-				? "Stop Container"
-				: "Stop Containers"
-			: confirmAction.containers.length === 1
-				? "Remove Container"
-				: "Remove Containers"
-		: "Confirm";
-
-	const isConfirmActionPending =
-		!!confirmAction &&
-		confirmAction.containers.some((container) => container.id === pendingAction?.id) &&
-		pendingAction?.type === confirmAction.type;
-
 	return (
-		<div className="w-full space-y-8">
-			<ContainersSummaryCards
-				totalContainers={containers.length}
-				hostInfo={hostInfo}
-				systemUsage={systemUsage}
+		<div className="w-full min-w-0">
+			<DashboardHeader
+				totalContainers={data && !unavailable ? containers.length : undefined}
+				partial={hostErrors.length > 0}
+				loading={isLoading}
+				stats={systemStats}
+				statsPending={stats.isPending}
+				systemHistory={systemHistory}
+				hostsStats={hostsStatsData?.hosts}
 			/>
 
-			{hostErrors.length > 0 && (
-				<output
-					className="rounded-lg border border-yellow-500/50 bg-yellow-50 dark:bg-yellow-900/10 p-3 text-sm"
-					aria-live="polite"
-					aria-atomic="true"
-				>
-					<p className="font-medium text-yellow-800 dark:text-yellow-200">
-						Some Docker hosts are unavailable
-					</p>
-					<ul className="mt-1 text-yellow-700 dark:text-yellow-300">
-						{hostErrors.map((he) => (
-							<li key={he.host}>
-								{he.host}: {he.message}
-							</li>
-						))}
-					</ul>
-				</output>
+			{stats.isError && (
+				<div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm text-feedback-warning-foreground">
+					{systemStats
+						? `Refresh failed. System stats last updated at ${new Date(stats.dataUpdatedAt).toLocaleTimeString()}.`
+						: "System stats are unavailable."}
+					<Button appearance="secondary" onClick={() => void stats.refetch()}>Retry system stats</Button>
+				</div>
+			)}
+			{data && isError && (
+				<p role="alert" className="mt-4 text-sm text-feedback-warning-foreground">
+					Refresh failed. Showing containers from {new Date(dataUpdatedAt).toLocaleTimeString()}.
+					Refresh to see current status.
+				</p>
 			)}
 
-			<section className="space-y-4">
+			{hostErrors.length > 0 && (
+				<div className="mt-6 rounded-lg border border-feedback-warning-highlight/40 bg-feedback-warning-background/25 px-4 py-3">
+					<p className="text-base font-medium sm:text-sm">
+						{hostErrors.length === 1
+							? "A host could not be reached"
+							: `${hostErrors.length} hosts could not be reached`}
+					</p>
+					{hostErrors.map((hostError) => (
+						<p
+							key={hostError.host}
+							className="mt-1 text-base text-muted-foreground sm:text-sm"
+						>
+							<span className="font-mono">{hostError.host}</span> —{" "}
+							{hostError.message ||
+								"Containers from this host could not be loaded."}
+						</p>
+					))}
+				</div>
+			)}
+
+			{/* Unreachable hosts already have the banner above. */}
+			{collectionIssues.length > 0 && (
+				<div className="mt-6 rounded-lg border border-feedback-warning-highlight/40 bg-feedback-warning-background/25 px-4 py-3">
+					<p className="text-base font-medium sm:text-sm">
+						Log collection is degraded
+					</p>
+					{collectionIssues.map((issue) => (
+						<p
+							key={issue}
+							className="mt-1 text-base text-muted-foreground sm:text-sm"
+						>
+							{issue}
+						</p>
+					))}
+					<p className="mt-1 text-base text-muted-foreground sm:text-sm">
+						Details are under{" "}
+						<Link
+							to="/settings"
+							className="underline underline-offset-4 hover:text-foreground"
+						>
+							Settings
+						</Link>{" "}
+						→ Collection health.
+					</p>
+				</div>
+			)}
+
+			<section className="mt-8" aria-label="Container inventory" aria-busy={inventoryPending}>
+				{inventoryPending ? (
+					<div className="flex flex-wrap gap-3">
+						<Skeleton className="h-8 w-full max-w-sm" />
+						<Skeleton className="h-8 w-32 sm:ml-auto" />
+						<Skeleton className="h-8 w-24" />
+					</div>
+				) : data && (
 				<ContainersToolbar
 					searchTerm={searchTerm}
-					onSearchChange={handleSearchChange}
-					stateFilter={stateFilter}
-					onStateFilterChange={handleStateFilterChange}
-					availableStates={availableStates}
+					onSearchChange={setSearchTerm}
 					hostFilter={hostFilter}
-					onHostFilterChange={handleHostFilterChange}
+					onHostFilterChange={setHostFilter}
 					availableHosts={hosts}
-					sortDirection={sortDirection}
-					onSortDirectionChange={handleSortDirectionChange}
-					sortBy={sortBy}
-					onSortByChange={handleSortByChange}
 					groupBy={groupBy}
-					onGroupByChange={handleGroupByChange}
-					statsInterval={statsInterval}
-					onStatsIntervalChange={handleStatsIntervalChange}
+					onGroupByChange={setGroupBy}
+					onCollapseAllGroups={() =>
+						setCollapsedGroups(
+							groupedItems?.map((group) => group.project) ?? [],
+						)
+					}
+					onExpandAllGroups={() => setCollapsedGroups([])}
+					hiddenColumns={hiddenColumns}
+					onToggleColumn={toggleColumn}
 					dateRange={dateRange}
-					onDateRangeChange={handleDateRangeChange}
-					onDateRangeClear={handleDateRangeClear}
+					onDateRangeChange={setDateRange}
+					onDateRangeClear={clearDateRange}
+					stateCounts={unavailable || isError ? undefined : stateCounts}
+					stateFilter={stateFilter}
+					onStateFilterChange={setStateFilter}
 					onRefresh={refetch}
 					isFetching={isFetching}
 				/>
-
-				<ContainersStateSummary stateCounts={stateCounts} />
-
-				{selectedContainerIds.length > 0 && (
-					<div className="flex items-center justify-between rounded-lg border bg-muted/40 p-4">
-						<p className="text-sm font-medium">
-							{selectedContainerIds.length} selected
-						</p>
-						<div className="flex items-center gap-3 text-sm">
-							<Button
-								type="button"
-								variant="outline"
-								onClick={() => setSelectedContainerIds([])}
-							>
-								Clear
-							</Button>
-							<Button
-								type="button"
-								disabled={isReadOnly}
-								onClick={() => handleBatchAction("start")}
-							>
-								Start
-							</Button>
-							<Button
-								type="button"
-								disabled={isReadOnly}
-								onClick={() => handleBatchAction("stop")}
-							>
-								Stop
-							</Button>
-							<Button
-								type="button"
-								disabled={isReadOnly}
-								onClick={() => handleBatchAction("restart")}
-							>
-								Restart
-							</Button>
-							<Button
-								type="button"
-								variant="destructive"
-								disabled={isReadOnly}
-								onClick={() => handleBatchAction("remove")}
-							>
-								Delete
-							</Button>
-						</div>
-					</div>
 				)}
 
-				<ContainersTable
-					isLoading={isLoading}
-					isError={isError}
-					error={error}
-					groupBy={groupBy}
-					filteredContainers={filteredContainers}
-					groupedItems={groupedItems}
-					pageItems={pageItems}
-					pendingAction={pendingAction}
-					isReadOnly={isReadOnly}
-					expandedGroups={expandedGroups}
-					selectedIds={selectedContainerIds}
-					statsInterval={statsInterval}
-					onToggleSelect={handleToggleSelect}
-					onSelectAll={handleSelectAll}
-					onToggleGroup={handleToggleGroup}
-					onStart={handleStartContainer}
-					onStop={handleStopContainer}
-					onRestart={handleRestartContainer}
-					onDelete={handleDeleteContainer}
-					onViewLogs={handleViewLogs}
-					onViewStats={handleViewStats}
-					onRetry={() => {
-						void refetch();
-					}}
-				/>
+				<div className="mt-6">
+					{!isReadOnly && <BulkActions containers={filteredContainers.filter(c => selection.includes(selectionKey(c)))}
+                        onComplete={() => {setSelection([]); void refetch();}} />}
+                    <ContainersTable
+                        selectedIds={selection}
+                        onToggleSelect={toggle}
+                        onViewStats={setDetails}
+						isLoading={inventoryPending}
+						isError={inventoryFailed || historyFailed || (unavailable && !removedView)}
+						error={inventoryFailed ? error : historyFailed ? historyQuery.error :
+							unavailable ? new Error("Container inventory unavailable for the selected hosts.") : null}
+						groupBy={groupBy}
+						sortKey={sortKey}
+						sortDirection={sortDirection}
+						onSortChange={setSort}
+						hiddenColumns={hiddenColumns}
+						collapsedGroups={collapsedGroups}
+						onToggleGroup={toggleGroup}
+						emptyMessage={
+							stateFilter === REMOVED_STATE
+								? "No removed containers with stored logs."
+								: containers.length && stateFilter === DEFAULT_STATE_FILTER
+									? "No running containers. Choose All states to see stopped containers."
+									: "No containers found."
+						}
+						hasActiveFilters={hasActiveFilters}
+						onClearFilters={clearFilters}
+						filteredContainers={filteredContainers}
+						groupedItems={groupedItems}
+						pageItems={pageItems}
+						pendingActions={pendingActions}
+						pendingComposeActions={pendingComposeActions}
+						isReadOnly={isReadOnly}
+						statsMap={statsMap}
+						statsHistory={statsHistory}
+						onStart={startContainerAction}
+						onStop={stopContainerAction}
+						onRestart={restartContainerAction}
+						onDelete={deleteContainerAction}
+						onComposeAction={composeAction}
+						onViewLogs={handleViewLogs}
+						onPurgeHistory={(container) =>
+							setPurgeTarget({
+								name: getContainerUrlIdentifier(container),
+								host: container.host,
+								removed: true,
+							})
+						}
+						onRetry={() => {
+							if (!inventoryFailed && historyFailed) void historyQuery.refetch();
+							else void refetch();
+						}}
+					/>
+				</div>
 
-				<ContainersPagination
-					totalItems={filteredContainers.length}
-					startIndex={startIndex}
-					endIndex={endIndex}
-					page={page}
-					totalPages={totalPages}
-					pageSize={pageSize}
-					onPageChange={handlePageChange}
-					onPageSizeChange={handlePageSizeChange}
-				/>
+				{!groupedItems && !inventoryPending && !historyFailed && !unavailable && filteredContainers.length > 0 && (
+					<div className="mt-6">
+						<ContainersPagination
+							totalItems={filteredContainers.length}
+							startIndex={startIndex}
+							endIndex={endIndex}
+							page={page}
+							totalPages={totalPages}
+							pageSize={pageSize}
+							onPageChange={setPage}
+							onPageSizeChange={setPageSize}
+						/>
+					</div>
+				)}
 			</section>
 
-			<AlertDialog
-				open={Boolean(confirmAction)}
+			<ConfirmActionDialog
+				action={confirmAction}
+				isPending={isConfirmActionPending}
+				onConfirm={() => {
+					void confirmPendingAction();
+				}}
 				onOpenChange={handleConfirmDialogOpenChange}
-			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>{confirmActionTitle}</AlertDialogTitle>
-						<AlertDialogDescription>
-							{confirmActionDescription}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					{confirmAction?.containers.length === 1 && (
-						<div className="space-y-2">
-							<div className="text-sm font-medium text-muted-foreground">
-								Container Details
-							</div>
-							<div className="rounded-md border bg-muted/30 p-3 space-y-2">
-								<div className="flex items-start justify-between gap-4">
-									<span className="text-xs text-muted-foreground">Name</span>
-									<span className="text-sm font-medium text-right">
-										{formatContainerName(confirmAction.containers[0].names)}
-									</span>
-								</div>
-								<div className="flex items-start justify-between gap-4">
-									<span className="text-xs text-muted-foreground">Image</span>
-									<span className="text-sm font-mono text-right break-all">
-										{confirmAction.containers[0].image}
-									</span>
-								</div>
-								<div className="flex items-start justify-between gap-4">
-									<span className="text-xs text-muted-foreground">ID</span>
-									<span className="text-sm font-mono text-right break-all">
-										{confirmAction.containers[0].id.slice(0, 12)}
-									</span>
-								</div>
-							</div>
-						</div>
-					)}
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={isConfirmActionPending}>
-							Cancel
-						</AlertDialogCancel>
-						<AlertDialogAction
-							className={`flex items-center gap-2 ${
-								confirmAction?.type === "remove"
-									? "bg-destructive text-white hover:bg-destructive/90"
-									: ""
-							}`}
-							onClick={() => {
-								void handleConfirmAction();
-							}}
-							disabled={isConfirmActionPending}
-						>
-							{isConfirmActionPending && <Spinner className="size-4" />}
-							{confirmActionButtonLabel}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
+			/>
 
-			{isLogsSheetOpen && selectedContainer ? (
-				<ContainersLogsSheet
-					container={selectedContainer}
-					isOpen={isLogsSheetOpen}
-					isReadOnly={isReadOnly}
-					onOpenChange={handleLogsSheetOpenChange}
-					onContainerRecreated={handleContainerRecreated}
-				/>
-			) : null}
+			<PurgeHistoryDialog
+				target={purgeTarget}
+				isPending={purgeHistory.isPending}
+				onConfirm={handleConfirmPurge}
+				onOpenChange={(open) => {
+					if (!open) setPurgeTarget(null);
+				}}
+			/>
 
-			{isDetailsSheetOpen && detailsContainer ? (
-				<ContainerDetailsSheet
-					container={detailsContainer}
-					host={detailsContainer.host}
-					isOpen={isDetailsSheetOpen}
-					onOpenChange={handleDetailsSheetOpenChange}
-					isReadOnly={isReadOnly}
-				/>
-			) : null}
+			{details && <ContainerDetailsSheet container={details} host={details.host} isOpen isReadOnly={isReadOnly} onOpenChange={open => { if (!open) setDetails(null); }} />}
+            {isLogsSheetOpen && <ContainersLogsSheet
+				container={sheetContainer}
+				stats={sheetContainer ? statsMap[sheetContainer.id] : undefined}
+				history={sheetContainer ? (statsHistory[sheetContainer.id] ?? []) : []}
+				hostAddress={
+					hosts.find((host) => host.name === sheetContainer?.host)?.host
+				}
+				isOpen={isLogsSheetOpen}
+				isReadOnly={isReadOnly}
+				onOpenChange={handleLogsSheetOpenChange}
+				onContainerRecreated={handleContainerRecreated}
+			/>}
 		</div>
 	);
 }

@@ -6,7 +6,7 @@ import (
 )
 
 // ReadOnly creates a middleware that blocks mutating requests when in read-only mode.
-// The isReadOnly function is evaluated per request, supporting hot-reload.
+// The isReadOnly function is called on every request, enabling hot-reload.
 func ReadOnly(isReadOnly func() bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

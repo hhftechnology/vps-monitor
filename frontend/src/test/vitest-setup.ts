@@ -1,3 +1,4 @@
+import "./setup";
 import { expect } from "vitest";
 
 type AsymmetricMatcher = {
@@ -43,7 +44,7 @@ expect.extend({
 });
 
 declare module "vitest" {
-  interface Assertion<T = any> {
+  interface Assertion<R extends void | Promise<void> = void, T = unknown> {
     toBeInTheDocument(): T;
     toHaveAttribute(name: string, expected?: unknown): T;
   }

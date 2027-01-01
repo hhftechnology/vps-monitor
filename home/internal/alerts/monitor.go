@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"github.com/hhftechnology/vps-monitor/internal/push"
 	"log"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ import (
 
 // Monitor handles background monitoring and alerting
 type Monitor struct {
+	Mobile   *push.Service
 	docker   *docker.MultiHostClient
 	dockerMu sync.RWMutex
 	config   *config.AlertConfig
@@ -152,7 +154,7 @@ func (m *Monitor) checkContainerStates(ctx context.Context) {
 				if prevState != ctr.State {
 					// State changed
 					if ctr.State == "exited" || ctr.State == "dead" {
-						m.triggerAlert(models.Alert{
+						m.triggerAlert(models.ThresholdAlert{
 							ID:            uuid.New().String(),
 							Type:          models.AlertContainerStopped,
 							ContainerID:   ctr.ID,
@@ -162,7 +164,7 @@ func (m *Monitor) checkContainerStates(ctx context.Context) {
 							Timestamp:     time.Now().Unix(),
 						})
 					} else if ctr.State == "running" && (prevState == "exited" || prevState == "dead" || prevState == "created") {
-						m.triggerAlert(models.Alert{
+						m.triggerAlert(models.ThresholdAlert{
 							ID:            uuid.New().String(),
 							Type:          models.AlertContainerStarted,
 							ContainerID:   ctr.ID,
@@ -227,7 +229,7 @@ func (m *Monitor) checkResourceThresholds(ctx context.Context) {
 
 			// Check CPU threshold
 			if stats.CPUPercent > m.config.CPUThreshold {
-				m.triggerAlert(models.Alert{
+				m.triggerAlert(models.ThresholdAlert{
 					ID:            uuid.New().String(),
 					Type:          models.AlertCPUThreshold,
 					ContainerID:   ctr.ID,
@@ -242,7 +244,7 @@ func (m *Monitor) checkResourceThresholds(ctx context.Context) {
 
 			// Check memory threshold
 			if stats.MemoryPercent > m.config.MemoryThreshold {
-				m.triggerAlert(models.Alert{
+				m.triggerAlert(models.ThresholdAlert{
 					ID:            uuid.New().String(),
 					Type:          models.AlertMemoryThreshold,
 					ContainerID:   ctr.ID,
@@ -267,7 +269,7 @@ func (m *Monitor) checkResourceThresholds(ctx context.Context) {
 }
 
 // triggerAlert handles a new alert
-func (m *Monitor) triggerAlert(alert models.Alert) {
+func (m *Monitor) triggerAlert(alert models.ThresholdAlert) {
 	if !m.config.Enabled {
 		return
 	}
@@ -276,6 +278,9 @@ func (m *Monitor) triggerAlert(alert models.Alert) {
 
 	// Add to history
 	m.history.Add(alert)
+	if m.config.AlertsFilter != "critical" || isCriticalAlert(alert) {
+		m.Mobile.Notify(push.Event{Body: "A container alert needs attention.", Route: "/alerts"})
+	}
 
 	// Send webhook
 	if m.config.WebhookURL != "" {
@@ -294,6 +299,6 @@ func (m *Monitor) triggerAlert(alert models.Alert) {
 	}
 }
 
-func isCriticalAlert(alert models.Alert) bool {
+func isCriticalAlert(alert models.ThresholdAlert) bool {
 	return alert.Type == models.AlertCPUThreshold || alert.Type == models.AlertMemoryThreshold
 }

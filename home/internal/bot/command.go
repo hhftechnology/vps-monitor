@@ -44,7 +44,7 @@ func (h *commandHandler) buildCriticalMessage() string {
 	}
 
 	alertsList := monitor.GetHistory().GetAll()
-	critical := make([]models.Alert, 0, len(alertsList))
+	critical := make([]models.ThresholdAlert, 0, len(alertsList))
 	for _, alert := range alertsList {
 		if alert.Type == models.AlertCPUThreshold || alert.Type == models.AlertMemoryThreshold {
 			critical = append(critical, alert)

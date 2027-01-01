@@ -16,8 +16,6 @@ import (
 	"github.com/hhftechnology/vps-monitor/internal/models"
 )
 
-const sbomDir = "/data/sbom"
-
 type syftStreamResult struct {
 	stderr string
 	err    error
@@ -38,9 +36,9 @@ func (s *ScannerService) StartSBOMGeneration(imageRef, host string, format model
 	s.sbomJobs[job.ID] = job
 	s.mu.Unlock()
 
+	snapshot := *job
 	go s.runSBOMGeneration(job)
-
-	return job, nil
+	return &snapshot, nil
 }
 
 func (s *ScannerService) runSBOMGeneration(job *models.SBOMJob) {
@@ -64,7 +62,7 @@ func (s *ScannerService) runSBOMGeneration(job *models.SBOMJob) {
 
 	startedAt := time.Now()
 	resultID := uuid.New().String()
-	filePath := filepath.Join(sbomDir, resultID+".json")
+	filePath := filepath.Join(SBOMDirectory(), resultID+".json")
 
 	inspect, _, err := apiClient.ImageInspectWithRaw(ctx, job.ImageRef)
 	if err != nil {
@@ -106,7 +104,7 @@ func (s *ScannerService) runSBOMGeneration(job *models.SBOMJob) {
 		return
 	}
 
-	if err := os.MkdirAll(sbomDir, 0o750); err != nil {
+	if err := os.MkdirAll(SBOMDirectory(), 0o750); err != nil {
 		s.updateSBOMStatus(job, models.ScanJobFailed, fmt.Sprintf("failed to create sbom directory: %v", err))
 		return
 	}

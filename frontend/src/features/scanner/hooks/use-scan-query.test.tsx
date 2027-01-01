@@ -12,7 +12,7 @@ vi.mock("../api/generate-sbom", () => ({
   getSBOMJob: (...args: unknown[]) => mockGetSBOMJob(...args),
 }));
 
-vi.mock("sonner", () => ({
+vi.mock("@/lib/notifications", () => ({
   toast: {
     success: (...args: unknown[]) => mockToastSuccess(...args),
   },

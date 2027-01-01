@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ShieldCheckIcon, SkipForwardIcon } from "lucide-react";
 
+import { toast } from "@/lib/notifications";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,11 +14,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -58,13 +56,15 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
       setStarted(true);
       setSelectedResult(null);
     } catch {
-      // mutation handles errors
+      toast.error("Could not start the bulk scan. Please retry.");
     }
   };
 
   const handleCancel = () => {
     if (jobId) {
-      cancelScanMutation.mutate(jobId);
+      cancelScanMutation.mutate(jobId, {
+        onError: () => toast.error("Could not cancel the scan"),
+      });
     }
   };
 
@@ -122,14 +122,9 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
           <div className="space-y-4">
             <div className="space-y-1">
               <label htmlFor="scanner-select" className="text-sm font-medium">Scanner</label>
-              <Select value={scanner} onValueChange={(value) => setScanner(value as ScannerType)}>
-                <SelectTrigger id="scanner-select" className="w-40">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
+              <Select value={scanner} onValueChange={(value) => setScanner(value as ScannerType)} id="scanner-select" className="w-40">
                   <SelectItem value="grype">Grype</SelectItem>
                   <SelectItem value="trivy">Trivy</SelectItem>
-                </SelectContent>
               </Select>
             </div>
             <div className="flex justify-end gap-2">
@@ -202,7 +197,7 @@ export function BulkScanDialog({ isOpen, onOpenChange }: BulkScanDialogProps) {
                           <>
                             <Badge
                               variant={job.result.summary.total > 0 ? "destructive" : "outline"}
-                              className={job.result.summary.total === 0 ? "border-green-500 text-green-500" : ""}
+                              className={job.result.summary.total === 0 ? "border-feedback-success-foreground text-feedback-success-foreground" : ""}
                             >
                               {job.result.summary.total} vulns
                             </Badge>

@@ -9,9 +9,9 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -58,11 +58,11 @@ export function NetworksTable() {
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <Spinner className="mr-2 size-4" />
-          Loading networks...
-        </CardContent>
+      <Card aria-busy="true" aria-label="Loading networks" className="gap-4">
+        <span role="status" className="sr-only">Loading networks…</span>
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-10 w-full max-w-sm" />
+        {[0, 1, 2].map((key) => <Skeleton key={key} className="h-12 w-full" />)}
       </Card>
     );
   }
@@ -70,8 +70,9 @@ export function NetworksTable() {
   if (error) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-destructive">
-          Failed to load networks: {error.message}
+        <CardContent role="alert" className="space-y-3 px-0 py-8 text-center [overflow-wrap:anywhere]">
+          <p className="text-destructive">Failed to load networks: {error.message}</p>
+          <Button variant="outline" disabled={isRefetching} onClick={() => refetch()}>Retry</Button>
         </CardContent>
       </Card>
     );
@@ -80,14 +81,15 @@ export function NetworksTable() {
   return (
     <>
       <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Docker Networks</CardTitle>
+        <CardHeader className="min-w-0 grid-cols-1 px-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-semibold tracking-tight">Docker Networks</h1>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="icon"
+                  aria-label="Refresh networks"
                   onClick={() => refetch()}
                   disabled={isRefetching}
                 >
@@ -99,9 +101,10 @@ export function NetworksTable() {
               <TooltipContent>Refresh</TooltipContent>
             </Tooltip>
           </div>
-          <div className="relative mt-4">
-            <SearchIcon className="absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+          <div className="relative mt-2 min-w-0">
+            <SearchIcon className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
             <Input
+              aria-label="Search networks"
               placeholder="Search networks..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
@@ -109,12 +112,18 @@ export function NetworksTable() {
             />
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="min-w-0 px-0">
+          {data?.hostErrors?.map(({host, message}) => (
+            <p role="status" className="mb-3 text-feedback-warning-foreground [overflow-wrap:anywhere]" key={host}>{host}: {message}</p>
+          ))}
           {filteredNetworks.length === 0 ? (
             <div className="py-8 text-center text-muted-foreground">
-              {searchText
-                ? "No networks match your search"
-                : "No networks found"}
+              {searchText ? (
+                <>
+                  <p>No networks match your search.</p>
+                  <Button variant="ghost" onClick={() => setSearchText("")}>Clear search</Button>
+                </>
+              ) : data?.hostErrors.length ? "No networks reported by reachable hosts." : "No networks found."}
             </div>
           ) : (
             <Table>
@@ -133,16 +142,17 @@ export function NetworksTable() {
                     <TableCell>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">{network.name}</span>
+                        <span className="text-content-subtle">{network.subnets?.join(", ")}</span>
                         {network.internal ? (
                           <Tooltip>
-                            <TooltipTrigger>
+                            <TooltipTrigger aria-label="Internal network">
                               <LockIcon className="size-3 text-muted-foreground" />
                             </TooltipTrigger>
                             <TooltipContent>Internal network</TooltipContent>
                           </Tooltip>
                         ) : (
                           <Tooltip>
-                            <TooltipTrigger>
+                            <TooltipTrigger aria-label="External network">
                               <GlobeIcon className="size-3 text-muted-foreground" />
                             </TooltipTrigger>
                             <TooltipContent>External network</TooltipContent>
@@ -167,7 +177,8 @@ export function NetworksTable() {
                         <TooltipTrigger asChild>
                           <Button
                             variant="ghost"
-                            size="icon-sm"
+                            size="icon"
+                            aria-label={`View details for ${network.name} on ${network.host}`}
                             onClick={() =>
                               setSelectedNetwork({
                                 network,

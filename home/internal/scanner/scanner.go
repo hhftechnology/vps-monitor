@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/hhftechnology/vps-monitor/internal/push"
 	"log"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ const maxConcurrentScansPerHost = 3
 
 // ScannerService orchestrates vulnerability scanning across Docker hosts.
 type ScannerService struct {
+	Mobile   *push.Service
 	registry *services.Registry
 	config   atomic.Pointer[models.ScannerConfig]
 	store    *ScanResultStore
@@ -58,7 +60,7 @@ func NewScannerService(registry *services.Registry, cfg *models.ScannerConfig, d
 }
 
 func (s *ScannerService) sweepOrphanSBOMs() {
-	entries, err := os.ReadDir(sbomDir)
+	entries, err := os.ReadDir(SBOMDirectory())
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Printf("Failed to read SBOM directory for orphan sweep: %v", err)
@@ -91,7 +93,7 @@ func (s *ScannerService) sweepOrphanSBOMs() {
 			continue
 		}
 
-		path := filepath.Join(sbomDir, entry.Name())
+		path := filepath.Join(SBOMDirectory(), entry.Name())
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			log.Printf("Failed to remove orphan SBOM artifact %q: %v", path, err)
 		}
@@ -167,9 +169,9 @@ func (s *ScannerService) StartScan(imageRef, host string, scannerType models.Sca
 	s.cancels[job.ID] = cancel
 	s.mu.Unlock()
 
+	snapshot := *job
 	go s.runScan(ctx, job, cancel)
-
-	return job, nil
+	return &snapshot, nil
 }
 
 // scanTimeout returns the configured per-scan timeout, falling back to 20 minutes.
@@ -221,7 +223,7 @@ func (s *ScannerService) StartBulkScan(scannerType models.ScannerType, hosts []s
 	}
 
 	ctx := context.Background()
-	imagesByHost, _, err := dockerClient.ListImagesAllHosts(ctx)
+	imagesByHost, _, err := dockerClient.ListImagesByHost(ctx)
 	release()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list images: %w", err)
@@ -253,9 +255,6 @@ func (s *ScannerService) StartBulkScan(scannerType models.ScannerType, hosts []s
 			}
 			bulkJob.Jobs = append(bulkJob.Jobs, job)
 
-			s.mu.Lock()
-			s.jobs[job.ID] = job
-			s.mu.Unlock()
 		}
 	}
 
@@ -270,14 +269,17 @@ func (s *ScannerService) StartBulkScan(scannerType models.ScannerType, hosts []s
 
 	bulkCtx, bulkCancel := context.WithTimeout(context.Background(), s.bulkTimeout())
 
+	snapshot := snapshotBulkJob(bulkJob)
 	s.mu.Lock()
+	for _, job := range bulkJob.Jobs {
+		s.jobs[job.ID] = job
+	}
 	s.bulkJobs[bulkJob.ID] = &bulkScanState{job: bulkJob, cancel: bulkCancel}
 	s.cancels[bulkJob.ID] = bulkCancel
 	s.mu.Unlock()
 
 	go s.runBulkScan(bulkCtx, bulkJob, bulkCancel)
-
-	return bulkJob, nil
+	return snapshot, nil
 }
 
 // GetJob returns a scan job by ID.
@@ -291,13 +293,23 @@ func (s *ScannerService) GetJob(id string) *models.ScanJob {
 	return nil
 }
 
+// Call under the service lock once the job is visible to workers.
+func snapshotBulkJob(job *models.BulkScanJob) *models.BulkScanJob {
+	snapshot := *job
+	snapshot.Jobs = make([]*models.ScanJob, len(job.Jobs))
+	for i, child := range job.Jobs {
+		copyJob := *child
+		snapshot.Jobs[i] = &copyJob
+	}
+	return &snapshot
+}
+
 // GetBulkJob returns a bulk scan job by ID.
 func (s *ScannerService) GetBulkJob(id string) *models.BulkScanJob {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if state, ok := s.bulkJobs[id]; ok {
-		copyJob := *state.job
-		return &copyJob
+		return snapshotBulkJob(state.job)
 	}
 	return nil
 }
@@ -322,8 +334,7 @@ func (s *ScannerService) GetBulkJobs() []*models.BulkScanJob {
 
 	jobs := make([]*models.BulkScanJob, 0, len(s.bulkJobs))
 	for _, state := range s.bulkJobs {
-		copyJob := *state.job
-		jobs = append(jobs, &copyJob)
+		jobs = append(jobs, snapshotBulkJob(state.job))
 	}
 	return jobs
 }
@@ -413,7 +424,11 @@ func (s *ScannerService) runScan(ctx context.Context, job *models.ScanJob, cance
 	var vulns []models.Vulnerability
 
 	onProgress := func(msg string) {
-		s.updateJobProgress(job, job.Status, msg)
+		s.mu.Lock()
+		if job.Status == models.ScanJobScanning {
+			job.Progress = msg
+		}
+		s.mu.Unlock()
 	}
 
 	s.updateJobProgress(job, models.ScanJobScanning, "Scanning...")
@@ -457,15 +472,22 @@ func (s *ScannerService) runScan(ctx context.Context, job *models.ScanJob, cance
 
 	if err := s.store.Add(result); err != nil {
 		log.Printf("Failed to store scan result: %v", err)
+		s.updateJobStatus(job, models.ScanJobFailed, "Failed to store scan result")
+		return
 	}
 
 	s.mu.Lock()
+	if job.Status == models.ScanJobCancelled {
+		s.mu.Unlock()
+		return
+	}
 	job.Status = models.ScanJobComplete
 	job.Result = &result
 	s.mu.Unlock()
 
 	// Send notification if configured
 	if cfg.Notifications.OnScanComplete {
+		s.Mobile.Notify(push.Event{Body: "An image scan is complete.", Route: "/scan-history"})
 		s.sendNotification(&result)
 	}
 
@@ -484,6 +506,10 @@ func (s *ScannerService) runBulkScan(ctx context.Context, bulkJob *models.BulkSc
 	}()
 
 	s.mu.Lock()
+	if bulkJob.Status == models.ScanJobCancelled {
+		s.mu.Unlock()
+		return
+	}
 	bulkJob.Status = models.ScanJobScanning
 	s.mu.Unlock()
 
@@ -503,6 +529,7 @@ func (s *ScannerService) runBulkScan(ctx context.Context, bulkJob *models.BulkSc
 			for _, job := range jobs {
 				select {
 				case <-ctx.Done():
+					hostWg.Wait()
 					return
 				case sem <- struct{}{}:
 				}
@@ -530,7 +557,16 @@ func (s *ScannerService) runBulkScan(ctx context.Context, bulkJob *models.BulkSc
 	wg.Wait()
 
 	s.mu.Lock()
-	if bulkJob.Status != models.ScanJobCancelled {
+	if ctx.Err() != nil {
+		if bulkJob.Status != models.ScanJobCancelled {
+			bulkJob.Status = models.ScanJobFailed
+		}
+		for _, job := range bulkJob.Jobs {
+			if job.Status == models.ScanJobPending {
+				job.Status = bulkJob.Status
+			}
+		}
+	} else if bulkJob.Status != models.ScanJobCancelled {
 		bulkJob.Status = models.ScanJobComplete
 	}
 	s.mu.Unlock()
@@ -538,13 +574,17 @@ func (s *ScannerService) runBulkScan(ctx context.Context, bulkJob *models.BulkSc
 	// Send bulk notification
 	cfg := s.Config()
 	if cfg.Notifications.OnBulkComplete {
-		s.sendBulkNotification(bulkJob)
+		s.Mobile.Notify(push.Event{Body: "A bulk image scan has finished.", Route: "/scan-history"})
+		s.sendBulkNotification(s.GetBulkJob(bulkJob.ID))
 	}
 }
 
 func (s *ScannerService) updateJobStatus(job *models.ScanJob, status models.ScanJobStatus, errMsg string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if job.Status == models.ScanJobCancelled {
+		return
+	}
 	job.Status = status
 	job.Error = errMsg
 }
@@ -552,6 +592,9 @@ func (s *ScannerService) updateJobStatus(job *models.ScanJob, status models.Scan
 func (s *ScannerService) updateJobProgress(job *models.ScanJob, status models.ScanJobStatus, progress string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if job.Status == models.ScanJobCancelled {
+		return
+	}
 	job.Status = status
 	job.Progress = progress
 }

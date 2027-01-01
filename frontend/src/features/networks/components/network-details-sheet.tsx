@@ -7,7 +7,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -38,36 +39,38 @@ export function NetworkDetailsSheet({
   isOpen,
   onOpenChange,
 }: NetworkDetailsSheetProps) {
-  const { data: details, isLoading, error } = useNetworkDetailsQuery(
+  const { data: details, isLoading, error, refetch } = useNetworkDetailsQuery(
     network?.id ?? "",
     host
   );
 
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-xl w-full overflow-y-auto p-6">
+      <SheetContent className="sm:max-w-xl w-full overflow-y-auto p-4 sm:p-6 [overflow-wrap:anywhere]">
         <SheetHeader>
           <SheetTitle>Network Details</SheetTitle>
           <SheetDescription>{network?.name}</SheetDescription>
         </SheetHeader>
 
         {isLoading && (
-          <div className="flex items-center justify-center py-8">
-            <Spinner className="mr-2 size-4" />
-            Loading details...
+          <div className="space-y-3 py-4" aria-busy="true" aria-label="Loading details">
+            <span role="status" className="sr-only">Loading details…</span>
+            <Skeleton className="h-6 w-1/2" />
+            <Skeleton className="h-40 w-full" />
           </div>
         )}
 
         {error && (
-          <div className="py-8 text-center text-destructive">
-            Failed to load details: {error.message}
+          <div role="alert" className="space-y-3 py-8 text-center">
+            <p className="text-destructive">Failed to load details: {error.message}</p>
+            <Button variant="outline" onClick={() => refetch()}>Retry</Button>
           </div>
         )}
 
         {details && (
           <div className="mt-6 space-y-6">
             <Card>
-              <CardContent>
+              <CardContent className="min-w-0 px-0">
                 <div className="grid gap-3 text-sm">
                   <div className="grid grid-cols-3 gap-4">
                     <span className="text-muted-foreground">Name</span>
@@ -90,13 +93,13 @@ export function NetworkDetailsSheet({
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <span className="text-muted-foreground">Host</span>
-                    <span className="col-span-2">
+                    <span className="col-span-2 min-w-0">
                       <Badge variant="outline">{details.host}</Badge>
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <span className="text-muted-foreground">Driver</span>
-                    <span className="col-span-2">
+                    <span className="col-span-2 min-w-0">
                       <Badge variant="secondary">{details.driver}</Badge>
                     </span>
                   </div>
@@ -108,7 +111,7 @@ export function NetworkDetailsSheet({
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <span className="text-muted-foreground">Internal</span>
-                    <span className="col-span-2">
+                    <span className="col-span-2 min-w-0">
                       <Badge variant={details.internal ? "default" : "outline"}>
                         {details.internal ? "Yes" : "No"}
                       </Badge>
@@ -116,7 +119,7 @@ export function NetworkDetailsSheet({
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <span className="text-muted-foreground">IPv6</span>
-                    <span className="col-span-2">
+                    <span className="col-span-2 min-w-0">
                       <Badge
                         variant={details.enable_ipv6 ? "default" : "outline"}
                       >
@@ -217,7 +220,7 @@ export function NetworkDetailsSheet({
               <div className="space-y-3">
                 <h3 className="text-sm font-medium">Options</h3>
                 <Card>
-                  <CardContent>
+                  <CardContent className="min-w-0 px-0">
                     <div className="space-y-2">
                       {Object.entries(details.options).map(([key, value]) => (
                         <div
@@ -242,7 +245,7 @@ export function NetworkDetailsSheet({
               <div className="space-y-3">
                 <h3 className="text-sm font-medium">Labels</h3>
                 <Card>
-                  <CardContent>
+                  <CardContent className="min-w-0 px-0">
                     <div className="space-y-2">
                       {Object.entries(details.labels).map(([key, value]) => (
                         <div

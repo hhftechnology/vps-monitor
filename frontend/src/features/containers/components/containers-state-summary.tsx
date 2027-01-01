@@ -11,7 +11,7 @@ export function ContainersStateSummary({
     <div className="flex flex-wrap items-center gap-3 text-sm">
       {stateCounts.running > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-card px-3 py-2">
-          <div className="size-2 rounded-full bg-emerald-500" />
+          <div className="size-2 rounded-full bg-feedback-success-highlight" />
           <span className="text-muted-foreground">Running</span>
           <span className="font-semibold">{stateCounts.running}</span>
         </div>
@@ -25,21 +25,21 @@ export function ContainersStateSummary({
       )}
       {stateCounts.paused > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-card px-3 py-2">
-          <div className="size-2 rounded-full bg-amber-500" />
+          <div className="size-2 rounded-full bg-feedback-warning-highlight" />
           <span className="text-muted-foreground">Paused</span>
           <span className="font-semibold">{stateCounts.paused}</span>
         </div>
       )}
       {stateCounts.restarting > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-card px-3 py-2">
-          <div className="size-2 rounded-full bg-blue-500" />
+          <div className="size-2 rounded-full bg-feedback-info-highlight" />
           <span className="text-muted-foreground">Restarting</span>
           <span className="font-semibold">{stateCounts.restarting}</span>
         </div>
       )}
       {stateCounts.dead > 0 && (
         <div className="flex items-center gap-2 rounded-md border bg-card px-3 py-2">
-          <div className="size-2 rounded-full bg-rose-500" />
+          <div className="size-2 rounded-full bg-feedback-danger-highlight" />
           <span className="text-muted-foreground">Dead</span>
           <span className="font-semibold">{stateCounts.dead}</span>
         </div>

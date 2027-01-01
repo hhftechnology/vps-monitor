@@ -1,0 +1,4 @@
+# Keep the vendored bytes identical to SHA256SUMS on every platform.
+**/src/design-system/** -text whitespace=cr-at-eol
+*.sh text eol=lf
+mobile/android/gradlew text eol=lf

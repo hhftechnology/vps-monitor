@@ -1,3 +1,4 @@
+import { Button as ActionButton } from "@/design-system/components/Button";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +19,8 @@ const mockContainerDetailsSheet = vi.fn((_props: unknown) => (
 	<div data-testid="details-sheet" />
 ));
 
-vi.mock("../hooks/use-containers-query", () => ({
-	useContainersQuery: (...args: unknown[]) => mockUseContainersQuery(...args),
+vi.mock("../hooks/use-live-containers-query", () => ({
+	useLiveContainersQuery: (...args: unknown[]) => mockUseContainersQuery(...args),
 }));
 
 vi.mock("../api/container-actions", () => ({
@@ -29,6 +30,7 @@ vi.mock("../api/container-actions", () => ({
 	removeContainer: (...args: unknown[]) => mockRemoveContainer(...args),
 }));
 
+vi.mock("../hooks/use-container-stats", () => ({ useContainerStats: () => ({statsMap:{},statsHistory:{}}) }));
 vi.mock("../hooks/use-system-stats", () => ({
 	useSystemStats: (...args: unknown[]) => mockUseSystemStats(...args),
 }));
@@ -36,10 +38,6 @@ vi.mock("../hooks/use-system-stats", () => ({
 vi.mock("../hooks/use-containers-dashboard-url-state", () => ({
 	useContainersDashboardUrlState: (...args: unknown[]) =>
 		mockUseContainersDashboardUrlState(...args),
-}));
-
-vi.mock("./containers-summary-cards", () => ({
-	ContainersSummaryCards: () => <div>summary cards</div>,
 }));
 
 vi.mock("./containers-toolbar", () => ({
@@ -68,20 +66,20 @@ vi.mock("./containers-table", () => ({
 	}) => (
 		<div>
 			{pageItems.map((item) => (
-				<button
+				<ActionButton appearance="ghost"
 					key={item.id}
 					type="button"
-					onClick={() => onToggleSelect(item.id)}
+					onClick={() => onToggleSelect(JSON.stringify(["local", item.id]))}
 				>
 					Select {item.id}
-				</button>
+				</ActionButton>
 			))}
-			<button type="button" onClick={() => onViewLogs(pageItems[0])}>
+			<ActionButton appearance="ghost" type="button" onClick={() => onViewLogs(pageItems[0])}>
 				Open logs
-			</button>
-			<button type="button" onClick={() => onViewStats(pageItems[0])}>
+			</ActionButton>
+			<ActionButton appearance="ghost" type="button" onClick={() => onViewStats(pageItems[0])}>
 				Open stats
-			</button>
+			</ActionButton>
 		</div>
 	),
 }));
@@ -174,7 +172,7 @@ describe("ContainersDashboard", () => {
 			setHostFilter: vi.fn(),
 			sortDirection: "desc",
 			setSortDirection: vi.fn(),
-			sortBy: "created",
+			sortKey: "created",
 			setSortBy: vi.fn(),
 			groupBy: "none",
 			setGroupBy: vi.fn(),
@@ -195,9 +193,50 @@ describe("ContainersDashboard", () => {
 	it("renders the home dashboard without mounting closed overlay sheets", () => {
 		renderDashboard();
 
-		expect(screen.getByText("summary cards")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "Containers" })).toBeInTheDocument();
 		expect(mockContainersLogsSheet).not.toHaveBeenCalled();
 		expect(mockContainerDetailsSheet).not.toHaveBeenCalled();
+	});
+
+	it("preserves the requested page and hides totals before the first response", () => {
+		const setPage = vi.fn();
+		const url = mockUseContainersDashboardUrlState();
+		mockUseContainersDashboardUrlState.mockReturnValue({ ...url, page: 2, setPage });
+		mockUseContainersQuery.mockReturnValue({ isLoading: true, isFetching: true });
+		mockUseSystemStats.mockReturnValue({ isPending: true });
+		renderDashboard();
+
+		expect(setPage).not.toHaveBeenCalled();
+		expect(screen.getByLabelText("Container inventory")).toHaveAttribute("aria-busy", "true");
+		expect(screen.queryByText("pagination")).toBeNull();
+		expect(screen.queryByText("toolbar")).toBeNull();
+		expect(screen.queryByText(/0 containers/)).toBeNull();
+		expect(screen.queryByText("0%")).toBeNull();
+	});
+
+	it("clamps a page once the inventory is available", () => {
+		const setPage = vi.fn();
+		const url = mockUseContainersDashboardUrlState();
+		mockUseContainersDashboardUrlState.mockReturnValue({ ...url, page: 2, setPage });
+		renderDashboard();
+		expect(setPage).toHaveBeenCalledWith(1);
+	});
+
+	it("keeps the list available and retries failed system metrics without inventing zeros", () => {
+		const refetch = vi.fn();
+		mockUseSystemStats.mockReturnValue({ isError: true, refetch });
+		renderDashboard();
+		expect(screen.queryByText("0%")).toBeNull();
+		expect(screen.getByText("Select container-1")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Retry system stats" }));
+		expect(refetch).toHaveBeenCalledOnce();
+	});
+
+	it("distinguishes a measured zero from an absent sample", () => {
+		const stats = mockUseSystemStats().data;
+		mockUseSystemStats.mockReturnValue({ data: { ...stats, usage: { cpuPercent: 0, memoryPercent: 0 } } });
+		renderDashboard();
+		expect(screen.getAllByText("0%")).toHaveLength(2);
 	});
 
 	it("mounts the requested sheet only after the matching action is triggered", () => {

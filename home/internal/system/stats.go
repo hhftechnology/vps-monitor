@@ -2,12 +2,12 @@ package system
 
 import (
 	"context"
+	"github.com/shirou/gopsutil/v4/disk"
 	"os"
 	"runtime"
 	"sync"
 
 	"github.com/shirou/gopsutil/v4/cpu"
-	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/mem"
 )
@@ -38,21 +38,33 @@ type Usage struct {
 	DiskUsed      uint64  `json:"diskUsed"`
 }
 
-var (
-	cachedCPUMutex    sync.Mutex
-	cachedCPULogical  int
-	cachedCPUPhysical int
-)
+var cpuCounts = sync.OnceValues(func() (int, int) {
+	logical, err := cpu.Counts(true)
+	if err != nil || logical < 1 {
+		logical = runtime.NumCPU()
+	}
+	physical, _ := cpu.Counts(false)
+	return logical, physical
+})
 
-// Init configures gopsutil to use the host's /proc directory if mounted
+// Init points gopsutil at /host/proc when it is mounted, so a containerized
+// server reports host metrics instead of its own namespace's.
 func Init() {
-	// If we are running in a container and have mounted /proc to /host/proc,
-	// we need to tell gopsutil to look there.
 	if _, err := os.Stat("/host/proc"); err == nil {
 		os.Setenv("HOST_PROC", "/host/proc")
 	}
 }
 
+// InContainer reports whether the server runs inside a Docker or Podman
+// container, where the OS hostname is the container's and not the machine's.
+func InContainer() bool {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	return false
+}
 
 func GetStats(ctx context.Context) (*SystemStats, error) {
 	hInfo, err := host.InfoWithContext(ctx)
@@ -60,16 +72,13 @@ func GetStats(ctx context.Context) (*SystemStats, error) {
 		return nil, err
 	}
 
-	// Get Memory Info
 	vMem, err := mem.VirtualMemoryWithContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Get CPU Percent (over a small interval)
-	// Note: 0 interval returns immediate value since last call, which might be 0 on first call
-	// For a dashboard, we usually want the average over the last second, but that blocks.
-	// A better approach for an API is to return the value since last call or just immediate.
+	// A zero interval returns usage since the previous call without blocking
+	// the request; the very first call may report 0.
 	cpuPercents, err := cpu.PercentWithContext(ctx, 0, false)
 	if err != nil {
 		return nil, err
@@ -80,27 +89,7 @@ func GetStats(ctx context.Context) (*SystemStats, error) {
 		cpuPercent = cpuPercents[0]
 	}
 
-	cachedCPUMutex.Lock()
-	needsFetch := cachedCPULogical == 0
-	cachedCPUMutex.Unlock()
-
-	if needsFetch {
-		logical, err := cpu.CountsWithContext(ctx, true)
-		physical, errPhys := cpu.CountsWithContext(ctx, false)
-		
-		cachedCPUMutex.Lock()
-		if cachedCPULogical == 0 && err == nil && errPhys == nil && logical > 0 {
-			cachedCPULogical = logical
-			cachedCPUPhysical = physical
-		}
-		cachedCPUMutex.Unlock()
-	}
-
-	cachedCPUMutex.Lock()
-	cpuLog := cachedCPULogical
-	cpuPhys := cachedCPUPhysical
-	cachedCPUMutex.Unlock()
-
+	cpuLog, cpuPhys := cpuCounts()
 	// Get Disk Usage for root partition
 	// If running in container with /host mounted, use /host, otherwise use /
 	diskPath := "/"

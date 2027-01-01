@@ -1,43 +1,32 @@
-# Git
-.git
-.gitignore
-.gitattributes
-
-# Documentation
-*.md
-docs/
-LICENSE
-
-# IDE
-.vscode
-.idea
-*.swp
-*.swo
-*~
-
-# Environment
-.env
-.env.*
-!.env.example
-
-# Build artifacts
-bin/
-dist/
-build/
-
-# Dependencies
-node_modules/
-vendor/
-
-# Logs
-*.log
-logs/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Temporary files
-tmp/
-temp/
-*.tmp
+**
+!LICENSE
+!home/
+!home/go.mod
+!home/go.sum
+!home/cmd/
+!home/cmd/**
+!home/internal/
+!home/internal/**
+!frontend/
+!frontend/package.json
+!frontend/pnpm-lock.yaml
+!frontend/pnpm-workspace.yaml
+!frontend/tsconfig*.json
+!frontend/vite.config.*
+!frontend/index.html
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+**/node_modules
+**/dist
+**/.env*
+**/.git
+**/*.key
+**/*.pem
+**/*.log
+**/.*/**
+**/*_test.go
+**/testdata
+**/*.test.ts
+**/*.test.tsx

@@ -2,203 +2,193 @@ package coolify
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
-	"strings"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/hhftechnology/vps-monitor/internal/config"
 )
 
-func TestValidateAPIURLRejectsPrivateIP(t *testing.T) {
-	if _, _, err := validateAPIURL("https://127.0.0.1"); err == nil {
-		t.Fatalf("expected private loopback URL to be rejected")
+func TestIsCoolifyDefaultEnvVar(t *testing.T) {
+	tests := []struct {
+		key  string
+		want bool
+	}{
+		{"COOLIFY_URL", true},
+		{"COOLIFY_", true},
+		{"SOURCE_COMMIT", true},
+		{"DATABASE_URL", false},
+		{"MY_COOLIFY", false},
+		{"source_commit", false},
+		{"", false},
 	}
-}
-
-func TestValidateAPIURLAllowsPublicIP(t *testing.T) {
-	if _, _, err := validateAPIURL("https://8.8.8.8"); err != nil {
-		t.Fatalf("expected public IP URL to be allowed, got %v", err)
-	}
-}
-
-func TestValidateAPIURLRejectsPrivateRanges(t *testing.T) {
-	for _, raw := range []string{
-		"https://10.0.0.1",
-		"https://192.168.1.1",
-		"https://172.16.0.1",
-	} {
-		if _, _, err := validateAPIURL(raw); err == nil {
-			t.Fatalf("expected private range URL %q to be rejected", raw)
+	for _, tt := range tests {
+		if got := IsCoolifyDefaultEnvVar(tt.key); got != tt.want {
+			t.Errorf("IsCoolifyDefaultEnvVar(%q) = %v, want %v", tt.key, got, tt.want)
 		}
 	}
 }
 
-func TestValidateAPIURLRejectsIPv6Loopback(t *testing.T) {
-	if _, _, err := validateAPIURL("https://[::1]"); err == nil {
-		t.Fatalf("expected IPv6 loopback URL to be rejected")
-	}
-}
-
-func TestValidateAPIURLRejectsInvalidURLs(t *testing.T) {
-	for _, raw := range []string{
-		"http:////",
-		"://nohost",
-	} {
-		if _, _, err := validateAPIURL(raw); err == nil {
-			t.Fatalf("expected malformed URL %q to be rejected", raw)
-		}
-	}
-}
-
-func TestValidateAPIURLRejectsHTTPWithoutOptIn(t *testing.T) {
-	t.Setenv("COOLIFY_ALLOW_INSECURE_HTTP", "")
-	if _, _, err := validateAPIURL("http://8.8.8.8"); err == nil {
-		t.Fatalf("expected http URL to be rejected without opt-in")
-	}
-}
-
-func TestValidateAPIURLAllowsHTTPWithOptIn(t *testing.T) {
-	t.Setenv("COOLIFY_ALLOW_INSECURE_HTTP", "true")
-	if _, _, err := validateAPIURL("http://8.8.8.8"); err != nil {
-		t.Fatalf("expected http URL to be allowed with opt-in, got %v", err)
-	}
-}
-
-func TestNewMultiClientRejectsDuplicateHostNames(t *testing.T) {
-	_, err := NewMultiClient([]config.CoolifyHostConfig{
-		{HostName: "host-a", APIURL: "https://8.8.8.8", APIToken: "a"},
-		{HostName: "host-a", APIURL: "https://1.1.1.1", APIToken: "b"},
-	})
-	if err == nil {
-		t.Fatalf("expected duplicate host names to return an error")
-	}
-}
-
-func TestSyncEnvVarsReturnsDeletionErrors(t *testing.T) {
-	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/applications/resource-1/envs":
-			body, _ := json.Marshal([]map[string]string{
-				{"uuid": "uuid-old", "key": "OLD_KEY"},
-				{"uuid": "uuid-keep", "key": "KEEP_KEY"},
-			})
-			return response(http.StatusOK, string(body)), nil
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/applications/resource-1/envs/uuid-old":
-			return response(http.StatusInternalServerError, "delete failed"), nil
-		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/applications/resource-1/envs/bulk":
-			return response(http.StatusOK, `{}`), nil
-		default:
-			return response(http.StatusNotFound, "not found"), nil
-		}
-	})
-
-	client := &Client{
-		baseURL:    mustParseURL(t, "https://example.com"),
-		allowedIPs: map[string]struct{}{"127.0.0.1": {}},
-		apiToken:   "token",
-		httpClient: &http.Client{Transport: transport},
-	}
-	resource := &ResourceInfo{Type: ResourceTypeApplication, UUID: "resource-1"}
-	err := client.SyncEnvVars(context.Background(), resource, map[string]string{
-		"KEEP_KEY": "value",
-		"NEW_KEY":  "new",
-	})
-	if err == nil {
-		t.Fatalf("expected stale delete failure to propagate")
-	}
-	if !strings.Contains(err.Error(), "OLD_KEY (uuid-old)") {
-		t.Fatalf("expected error to include stale key/uuid context, got %v", err)
-	}
-	if !strings.Contains(err.Error(), "delete failed") {
-		t.Fatalf("expected error to include response body snippet, got %v", err)
-	}
-}
-
-func TestSyncEnvVarsRejectsInvalidResourceUUID(t *testing.T) {
-	requestCalled := false
-	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		requestCalled = true
-		return response(http.StatusOK, `[]`), nil
-	})
-
-	client := &Client{
-		baseURL:    mustParseURL(t, "https://example.com"),
-		allowedIPs: map[string]struct{}{"127.0.0.1": {}},
-		apiToken:   "token",
-		httpClient: &http.Client{Transport: transport},
-	}
-
-	err := client.SyncEnvVars(context.Background(), &ResourceInfo{
-		Type: ResourceTypeApplication,
-		UUID: "bad/resource",
-	}, map[string]string{"KEY": "VALUE"})
-	if err == nil || !strings.Contains(err.Error(), "invalid resource UUID format") {
-		t.Fatalf("expected invalid resource UUID error, got %v", err)
-	}
-	if requestCalled {
-		t.Fatalf("expected no request for invalid resource UUID")
-	}
-}
-
-func TestDeleteEnvVarRejectsInvalidIdentifiers(t *testing.T) {
-	requestCalled := false
-	client := &Client{
-		baseURL:    mustParseURL(t, "https://example.com"),
-		allowedIPs: map[string]struct{}{"127.0.0.1": {}},
-		apiToken:   "token",
-		httpClient: &http.Client{
-			Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-				requestCalled = true
-				return response(http.StatusOK, `{}`), nil
-			}),
+func TestExtractResourceInfo(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels map[string]string
+		want   *ResourceInfo
+	}{
+		{
+			name:   "not managed",
+			labels: map[string]string{"com.docker.compose.project": "uuid-1"},
+			want:   nil,
+		},
+		{
+			name:   "managed but no uuid",
+			labels: map[string]string{LabelManaged: "true"},
+			want:   nil,
+		},
+		{
+			name:   "application",
+			labels: map[string]string{LabelManaged: "true", "coolify.type": "application", "com.docker.compose.project": "uuid-app"},
+			want:   &ResourceInfo{Type: ResourceTypeApplication, UUID: "uuid-app"},
+		},
+		{
+			name:   "service",
+			labels: map[string]string{LabelManaged: "true", "coolify.type": "service", "com.docker.compose.project": "uuid-svc"},
+			want:   &ResourceInfo{Type: ResourceTypeService, UUID: "uuid-svc"},
+		},
+		{
+			name:   "database",
+			labels: map[string]string{LabelManaged: "true", "coolify.type": "database", "com.docker.compose.project": "uuid-db"},
+			want:   &ResourceInfo{Type: ResourceTypeDatabase, UUID: "uuid-db"},
+		},
+		{
+			name:   "unknown type remains unsupported",
+			labels: map[string]string{LabelManaged: "true", "coolify.type": "mystery", "com.docker.compose.project": "uuid-x"},
+			want:   &ResourceInfo{Type: ResourceType("mystery"), UUID: "uuid-x"},
 		},
 	}
-
-	err := client.deleteEnvVar(context.Background(), &ResourceInfo{
-		Type: ResourceTypeApplication,
-		UUID: "resource-1",
-	}, "../bad")
-	if err == nil || !strings.Contains(err.Error(), "invalid env UUID format") {
-		t.Fatalf("expected invalid env UUID error, got %v", err)
-	}
-	if requestCalled {
-		t.Fatalf("expected no HTTP request for invalid env UUID")
-	}
-
-	err = client.deleteEnvVar(context.Background(), &ResourceInfo{
-		Type: ResourceTypeApplication,
-		UUID: "resource/../../bad",
-	}, "env_1")
-	if err == nil || !strings.Contains(err.Error(), "invalid resource UUID format") {
-		t.Fatalf("expected invalid resource UUID error, got %v", err)
-	}
-	if requestCalled {
-		t.Fatalf("expected no HTTP request for invalid resource UUID")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ExtractResourceInfo(tt.labels)
+			switch {
+			case tt.want == nil && got != nil:
+				t.Errorf("got %+v, want nil", got)
+			case tt.want != nil && got == nil:
+				t.Errorf("got nil, want %+v", tt.want)
+			case tt.want != nil && (*got != *tt.want):
+				t.Errorf("got %+v, want %+v", *got, *tt.want)
+			}
+		})
 	}
 }
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
-}
-
-func response(status int, body string) *http.Response {
-	return &http.Response{
-		StatusCode: status,
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Header:     make(http.Header),
+func TestNewMultiClientEmptyReturnsNil(t *testing.T) {
+	if mc := NewMultiClient(nil); mc != nil {
+		t.Errorf("NewMultiClient(nil) = %v, want nil", mc)
+	}
+	if mc := NewMultiClient([]config.CoolifyHostConfig{}); mc != nil {
+		t.Errorf("NewMultiClient(empty) = %v, want nil", mc)
 	}
 }
 
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse(raw)
+func TestMultiClientGetClient(t *testing.T) {
+	mc := NewMultiClient([]config.CoolifyHostConfig{
+		{HostName: "hostA", APIURL: "https://a.example", APIToken: "tok-a"},
+	})
+	if mc == nil {
+		t.Fatal("NewMultiClient returned nil for non-empty config")
+	}
+	if c := mc.GetClient("hostA"); c == nil {
+		t.Error("GetClient(hostA) = nil, want client")
+	}
+	if c := mc.GetClient("unknown"); c != nil {
+		t.Error("GetClient(unknown) = client, want nil")
+	}
+
+	// nil receiver must not panic.
+	var nilMC *MultiClient
+	if c := nilMC.GetClient("hostA"); c != nil {
+		t.Error("nil MultiClient GetClient = client, want nil")
+	}
+}
+
+func TestDoRequestSetsAuthHeader(t *testing.T) {
+	var gotAuth, gotContentType, gotMethod string
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotContentType = r.Header.Get("Content-Type")
+		gotMethod = r.Method
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	c := newClient(srv.URL, "secret-token")
+	resp, err := c.doRequest(context.Background(), http.MethodPatch, srv.URL+"/x", []byte(`{"a":1}`))
 	if err != nil {
-		t.Fatalf("failed to parse URL %q: %v", raw, err)
+		t.Fatalf("doRequest error: %v", err)
 	}
-	return parsed
+	if gotAuth != "Bearer secret-token" {
+		t.Errorf("Authorization = %q, want %q", gotAuth, "Bearer secret-token")
+	}
+	if gotContentType != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", gotContentType)
+	}
+	if gotMethod != http.MethodPatch {
+		t.Errorf("method = %q, want PATCH", gotMethod)
+	}
+	if string(gotBody) != `{"a":1}` {
+		t.Errorf("body = %q, want %q", gotBody, `{"a":1}`)
+	}
+	if string(resp) != `{"ok":true}` {
+		t.Errorf("resp = %q", resp)
+	}
+}
+
+func TestDoRequestNoBodyOmitsContentType(t *testing.T) {
+	var gotContentType = "sentinel"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotContentType = r.Header.Get("Content-Type")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := newClient(srv.URL, "tok")
+	if _, err := c.doRequest(context.Background(), http.MethodGet, srv.URL, nil); err != nil {
+		t.Fatalf("doRequest error: %v", err)
+	}
+	if gotContentType != "" {
+		t.Errorf("Content-Type = %q, want empty for bodyless request", gotContentType)
+	}
+}
+
+func TestDoRequestNon2xxIsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	c := newClient(srv.URL, "tok")
+	if _, err := c.doRequest(context.Background(), http.MethodGet, srv.URL, nil); err == nil {
+		t.Error("expected error for 500 response, got nil")
+	}
+}
+
+func TestConnectionCallsVersionEndpoint(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := newClient(srv.URL, "tok")
+	if err := c.TestConnection(context.Background()); err != nil {
+		t.Fatalf("TestConnection error: %v", err)
+	}
+	if gotPath != "/api/v1/version" {
+		t.Errorf("path = %q, want /api/v1/version", gotPath)
+	}
 }

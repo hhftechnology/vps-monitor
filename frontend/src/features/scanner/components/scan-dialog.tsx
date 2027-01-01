@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { HistoryIcon, ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 
+import { toast } from "@/lib/notifications";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,11 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   Select,
-  SelectContent,
   SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -58,13 +56,17 @@ export function ScanDialog({ isOpen, onOpenChange, imageRef, host }: ScanDialogP
     } catch (err) {
       if (err instanceof RescanBlockedError) {
         setRescanBlocked(true);
+      } else {
+        toast.error("Could not start the scan. Please retry.");
       }
     }
   };
 
   const handleCancel = () => {
     if (jobId) {
-      cancelScanMutation.mutate(jobId);
+      cancelScanMutation.mutate(jobId, {
+        onError: () => toast.error("Could not cancel the scan"),
+      });
     }
   };
 
@@ -96,7 +98,7 @@ export function ScanDialog({ isOpen, onOpenChange, imageRef, host }: ScanDialogP
         {rescanBlocked ? (
           <div className="space-y-4">
             <div className="flex items-center gap-3 rounded-md bg-muted p-4">
-              <ShieldCheckIcon className="size-5 text-green-500 shrink-0" />
+              <ShieldCheckIcon className="size-5 text-feedback-success-foreground shrink-0" />
               <div>
                 <p className="font-medium">Already scanned</p>
                 <p className="text-sm text-muted-foreground">
@@ -121,14 +123,9 @@ export function ScanDialog({ isOpen, onOpenChange, imageRef, host }: ScanDialogP
             <div className="flex items-center gap-4">
               <div className="space-y-1">
                 <label htmlFor="scanner-select" className="text-sm font-medium">Scanner</label>
-                <Select value={scanner} onValueChange={(v) => setScanner(v as ScannerType)}>
-                  <SelectTrigger id="scanner-select" className="w-40">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
+                <Select value={scanner} onValueChange={(v) => setScanner(v as ScannerType)} id="scanner-select" className="w-40">
                     <SelectItem value="grype">Grype</SelectItem>
                     <SelectItem value="trivy">Trivy</SelectItem>
-                  </SelectContent>
                 </Select>
               </div>
             </div>
@@ -199,7 +196,7 @@ export function ScanDialog({ isOpen, onOpenChange, imageRef, host }: ScanDialogP
                       {job.result.summary.total} vulnerabilities
                     </Badge>
                   ) : (
-                    <Badge variant="outline" className="border-green-500 text-green-500">
+                    <Badge variant="outline" className="border-feedback-success-foreground text-feedback-success-foreground">
                       No vulnerabilities
                     </Badge>
                   )}

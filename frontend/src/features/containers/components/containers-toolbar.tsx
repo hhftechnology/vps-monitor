@@ -1,22 +1,22 @@
-import { Link, useNavigate } from "@tanstack/react-router";
-import {
-	CalendarIcon,
-	ChevronDownIcon,
-	LogOutIcon,
-	RefreshCcwIcon,
-	SettingsIcon,
-	XIcon,
-} from "lucide-react";
 import type { DateRange } from "react-day-picker";
-import { Button } from "@/components/ui/button";
+import { activeControlClass, Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
+	DropdownMenuItem,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+	CalendarIcon,
+	ChevronDownIcon,
+	RefreshCcwIcon,
+	SearchIcon,
+} from "@/components/ui/icons";
 import { Input } from "@/components/ui/input";
 import {
 	Popover,
@@ -28,226 +28,142 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useAuth } from "@/contexts/auth-context";
+
+import type { ColumnId } from "../hooks/use-table-columns";
+import { TOGGLEABLE_COLUMNS } from "../hooks/use-table-columns";
 import type { DockerHost } from "../types";
-import type {
-	GroupByOption,
-	SortColumn,
-	SortDirection,
-	StatsInterval,
-} from "./container-utils";
-import { toTitleCase } from "./container-utils";
+import type { GroupByOption, StateCounts } from "./container-utils";
+import { ContainersStateFilter } from "./containers-state-filter";
 
 interface ContainersToolbarProps {
 	searchTerm: string;
 	onSearchChange: (value: string) => void;
-	stateFilter: string;
-	onStateFilterChange: (value: string) => void;
-	availableStates: string[];
 	hostFilter: string;
 	onHostFilterChange: (value: string) => void;
 	availableHosts: DockerHost[];
-	sortDirection: SortDirection;
-	onSortDirectionChange: (direction: SortDirection) => void;
-	sortBy: SortColumn;
-	onSortByChange: (value: SortColumn) => void;
 	groupBy: GroupByOption;
 	onGroupByChange: (value: GroupByOption) => void;
-	statsInterval: StatsInterval;
-	onStatsIntervalChange: (value: StatsInterval) => void;
+	onCollapseAllGroups: () => void;
+	onExpandAllGroups: () => void;
+	hiddenColumns: ReadonlySet<ColumnId>;
+	onToggleColumn: (id: ColumnId) => void;
 	dateRange: DateRange | undefined;
 	onDateRangeChange: (range: DateRange | undefined) => void;
 	onDateRangeClear: () => void;
 	onRefresh: () => void;
 	isFetching: boolean;
+	stateCounts: StateCounts | undefined;
+	stateFilter: string;
+	onStateFilterChange: (value: string) => void;
+}
+
+function formatDay(date: Date) {
+	return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export function ContainersToolbar({
 	searchTerm,
 	onSearchChange,
-	stateFilter,
-	onStateFilterChange,
-	availableStates,
 	hostFilter,
 	onHostFilterChange,
 	availableHosts,
-	sortDirection,
-	onSortDirectionChange,
-	sortBy,
-	onSortByChange,
 	groupBy,
 	onGroupByChange,
-	statsInterval,
-	onStatsIntervalChange,
+	onCollapseAllGroups,
+	onExpandAllGroups,
+	hiddenColumns,
+	onToggleColumn,
 	dateRange,
 	onDateRangeChange,
 	onDateRangeClear,
 	onRefresh,
 	isFetching,
+	stateCounts,
+	stateFilter,
+	onStateFilterChange,
 }: ContainersToolbarProps) {
-	const { logout, user, isAuthEnabled } = useAuth();
-	const navigate = useNavigate();
-
-	const handleLogout = () => {
-		logout();
-		navigate({ to: "/login" });
-	};
-
-	const sortLabels: Record<SortColumn, string> = {
-		name: "Name",
-		state: "State",
-		uptime: "Uptime",
-		created: "Created",
-		cpu: "CPU",
-		ram: "RAM",
-	};
-
 	const renderDateRange = () => {
 		if (!dateRange?.from) {
-			return <span>Date range</span>;
+			return "Created any time";
 		}
-
 		if (dateRange.to) {
-			const from = dateRange.from.toLocaleDateString("en-US", {
-				month: "short",
-				day: "numeric",
-			});
-			const to = dateRange.to.toLocaleDateString("en-US", {
-				month: "short",
-				day: "numeric",
-			});
-			return (
-				<>
-					{from} - {to}
-				</>
-			);
+			return `${formatDay(dateRange.from)} – ${formatDay(dateRange.to)}`;
 		}
-
-		return dateRange.from.toLocaleDateString("en-US", {
-			month: "short",
-			day: "numeric",
-		});
+		return `From ${formatDay(dateRange.from)}`;
 	};
 
 	return (
-		<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-			<Input
-				type="search"
-				value={searchTerm}
-				onChange={(event) => onSearchChange(event.target.value)}
-				placeholder="Search containers..."
-				className="sm:max-w-sm"
-			/>
-			<div className="flex flex-wrap items-center gap-2 md:flex-nowrap">
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="outline" size="sm" className="h-9">
-							{hostFilter === "all" ? "All hosts" : hostFilter}
-							<ChevronDownIcon className="ml-2 size-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuRadioGroup
-							value={hostFilter}
-							onValueChange={onHostFilterChange}
-						>
-							<DropdownMenuRadioItem value="all">
-								All hosts
-							</DropdownMenuRadioItem>
-							{availableHosts.map((host) => (
-								<DropdownMenuRadioItem key={host.Name} value={host.Name}>
-									{host.Name}
+		<div className="flex flex-wrap items-center gap-3">
+			<div className="relative min-w-56 flex-1 sm:max-w-sm">
+				<SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+				<Input
+					type="search"
+					name="container-search"
+					aria-label="Search containers by name, image, or ID"
+					value={searchTerm}
+					onChange={(event) => onSearchChange(event.target.value)}
+					placeholder="Search name, image, or ID…"
+					className="pl-8"
+				/>
+			</div>
+
+			<div className="ml-auto flex flex-wrap items-center gap-2">
+				<ContainersStateFilter
+					stateCounts={stateCounts}
+					stateFilter={stateFilter}
+					onStateFilterChange={onStateFilterChange}
+					className={activeControlClass}
+				/>
+
+				{availableHosts.length > 1 && (
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								variant="outline"
+								data-active={hostFilter !== "all"}
+								className={activeControlClass}
+							>
+								{hostFilter === "all" ? "All hosts" : hostFilter}
+								<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							<DropdownMenuRadioGroup
+								value={hostFilter}
+								onValueChange={onHostFilterChange}
+							>
+								<DropdownMenuRadioItem value="all">
+									All hosts
 								</DropdownMenuRadioItem>
-							))}
-						</DropdownMenuRadioGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
+								{availableHosts.map((host) => (
+									<DropdownMenuRadioItem key={host.name} value={host.name}>
+										{host.name}
+									</DropdownMenuRadioItem>
+								))}
+							</DropdownMenuRadioGroup>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				)}
 
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button variant="outline" size="sm" className="h-9">
-							{stateFilter === "all" ? "All states" : toTitleCase(stateFilter)}
-							<ChevronDownIcon className="ml-2 size-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuRadioGroup
-							value={stateFilter}
-							onValueChange={onStateFilterChange}
+						<Button
+							variant="outline"
+							data-active={groupBy !== "none"}
+							className={activeControlClass}
 						>
-							<DropdownMenuRadioItem value="all">
-								All states
-							</DropdownMenuRadioItem>
-							{availableStates.map((state) => (
-								<DropdownMenuRadioItem key={state} value={state}>
-									{toTitleCase(state)}
-								</DropdownMenuRadioItem>
-							))}
-						</DropdownMenuRadioGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="outline" size="sm" className="h-9">
-							Sort: {sortLabels[sortBy]}
-							<ChevronDownIcon className="ml-2 size-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuRadioGroup
-							value={sortBy}
-							onValueChange={(value) => onSortByChange(value as SortColumn)}
-						>
-							<DropdownMenuRadioItem value="name">Name</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="state">State</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="uptime">
-								Uptime
-							</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="created">
-								Created
-							</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="cpu">CPU</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="ram">RAM</DropdownMenuRadioItem>
-						</DropdownMenuRadioGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="outline" size="sm" className="h-9">
-							{sortDirection === "desc" ? "Desc" : "Asc"}
-							<ChevronDownIcon className="ml-2 size-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuRadioGroup
-							value={sortDirection}
-							onValueChange={(value) =>
-								onSortDirectionChange(value as SortDirection)
-							}
-						>
-							<DropdownMenuRadioItem value="desc">
-								Descending
-							</DropdownMenuRadioItem>
-							<DropdownMenuRadioItem value="asc">
-								Ascending
-							</DropdownMenuRadioItem>
-						</DropdownMenuRadioGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="outline" size="sm" className="h-9">
 							{groupBy === "compose" ? "By project" : "No grouping"}
-							<ChevronDownIcon className="ml-2 size-4" />
+							<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
 						<DropdownMenuRadioGroup
 							value={groupBy}
-							onValueChange={(value) => onGroupByChange(value as GroupByOption)}
+							onValueChange={(value) => {
+								if (value === "none" || value === "compose") {
+									onGroupByChange(value);
+								}
+							}}
 						>
 							<DropdownMenuRadioItem value="none">
 								No grouping
@@ -256,46 +172,29 @@ export function ContainersToolbar({
 								By compose project
 							</DropdownMenuRadioItem>
 						</DropdownMenuRadioGroup>
+						{groupBy === "compose" && (
+							<>
+								<DropdownMenuSeparator />
+								<DropdownMenuItem inset onClick={onCollapseAllGroups}>
+									Collapse all
+								</DropdownMenuItem>
+								<DropdownMenuItem inset onClick={onExpandAllGroups}>
+									Expand all
+								</DropdownMenuItem>
+							</>
+						)}
 					</DropdownMenuContent>
 				</DropdownMenu>
-
-				<div className="flex items-center rounded-md border bg-background p-1">
-					<Button
-						variant={statsInterval === "1h" ? "secondary" : "ghost"}
-						size="sm"
-						className="h-7 px-2 text-xs"
-						onClick={() => onStatsIntervalChange("1h")}
-					>
-						1h
-					</Button>
-					<Button
-						variant={statsInterval === "12h" ? "secondary" : "ghost"}
-						size="sm"
-						className="h-7 px-2 text-xs"
-						onClick={() => onStatsIntervalChange("12h")}
-					>
-						12h
-					</Button>
-				</div>
 
 				<Popover>
 					<PopoverTrigger asChild>
 						<Button
-							variant={dateRange?.from ? "default" : "outline"}
-							size="sm"
-							className="h-9 justify-start text-left font-normal"
+							variant="outline"
+							data-active={Boolean(dateRange?.from)}
+							className={activeControlClass}
 						>
-							<CalendarIcon className="mr-2 size-4" />
+							<CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
 							{renderDateRange()}
-							{dateRange?.from && (
-								<XIcon
-									className="ml-2 size-4 hover:text-destructive"
-									onClick={(event) => {
-										event.stopPropagation();
-										onDateRangeClear();
-									}}
-								/>
-							)}
 						</Button>
 					</PopoverTrigger>
 					<PopoverContent className="w-auto p-0" align="end">
@@ -306,50 +205,58 @@ export function ContainersToolbar({
 							onSelect={onDateRangeChange}
 							numberOfMonths={2}
 						/>
+						{dateRange?.from && (
+							<div className="border-t p-2">
+								<Button
+									variant="ghost"
+									size="sm"
+									onClick={onDateRangeClear}
+									className="w-full"
+								>
+									Clear date range
+								</Button>
+							</div>
+						)}
 					</PopoverContent>
 				</Popover>
 
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={onRefresh}
-					className="h-9 shrink-0"
-					aria-label="Refresh"
-				>
-					<RefreshCcwIcon
-						className={`size-4 ${isFetching ? "animate-spin" : ""}`}
-					/>
-				</Button>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button variant="outline">
+							Columns
+							<ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end">
+						{TOGGLEABLE_COLUMNS.map((column) => (
+							<DropdownMenuCheckboxItem
+								key={column.id}
+								checked={!hiddenColumns.has(column.id)}
+								onCheckedChange={() => onToggleColumn(column.id)}
+								// Keep the menu open.
+								closeOnClick={false}
+							>
+								{column.label}
+							</DropdownMenuCheckboxItem>
+						))}
+					</DropdownMenuContent>
+				</DropdownMenu>
 
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<Button variant="ghost" size="sm" className="h-9 shrink-0" asChild>
-							<Link to="/settings" aria-label="Settings">
-								<SettingsIcon className="size-4" />
-							</Link>
+						<Button
+							variant="outline"
+							size="icon-sm"
+							onClick={onRefresh}
+							aria-label="Refresh containers"
+						>
+							<RefreshCcwIcon
+								className={`size-4 ${isFetching ? "animate-spin" : ""}`}
+							/>
 						</Button>
 					</TooltipTrigger>
-					<TooltipContent>Settings</TooltipContent>
+					<TooltipContent>Refresh</TooltipContent>
 				</Tooltip>
-
-				{isAuthEnabled && (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={handleLogout}
-								className="h-9 shrink-0"
-								aria-label="Logout"
-							>
-								<LogOutIcon className="size-4" />
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent>
-							Logout {user?.username ? `(${user.username})` : ""}
-						</TooltipContent>
-					</Tooltip>
-				)}
 			</div>
 		</div>
 	);

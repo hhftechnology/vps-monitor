@@ -26,7 +26,7 @@ func NewAlertHandlers(monitor *alerts.Monitor, config *models.AlertConfigRespons
 func (h *AlertHandlers) GetAlerts(w http.ResponseWriter, r *http.Request) {
 	if h.monitor == nil {
 		WriteJsonResponse(w, http.StatusOK, map[string]any{
-			"alerts":              []models.Alert{},
+			"alerts":              []models.ThresholdAlert{},
 			"unacknowledgedCount": 0,
 		})
 		return

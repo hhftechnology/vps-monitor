@@ -12,6 +12,7 @@
 
 [![Docker](https://img.shields.io/docker/pulls/hhftechnology/vps-monitor?style=flat-square)](https://hub.docker.com/r/hhftechnology/vps-monitor)
 ![Stars](https://img.shields.io/github/stars/hhftechnology/vps-monitor?style=flat-square)
+[![Discuss on the HHF forum](https://img.shields.io/badge/discuss-forum.hhf.technology-5E35B1?logo=discourse&logoColor=white)](https://forum.hhf.technology/c/docker-deploy-tools/vps-monitor)
 [![Discord](https://img.shields.io/discord/994247717368909884?logo=discord&style=flat-square)](https://discord.gg/HDCt9MjyMJ)
 </div>
 
@@ -150,12 +151,12 @@ See the [Multi-Host Setup Guide](./multi-host.md) for detailed configuration.
 - Mobile routes for dashboard, stats, containers, images, networks, and alerts
 - Mobile routes for walkthrough and About Us
 - URL state persistence for shareable views
-- Accessible UI components with Radix UI
+- Accessible YADS components with Base UI
 
 ### Authentication and Security
 
 - Optional JWT-based authentication
-- SHA256 password+salt credential hashing
+- bcrypt password hashing for local accounts
 - Read-only mode support
 - Per-request authorization
 
@@ -173,6 +174,24 @@ See the [Multi-Host Setup Guide](./multi-host.md) for detailed configuration.
 
 ## Quick Start
 
+**This is a fresh release. Redeploy the images with fresh storage.**
+
+The server stores configuration, logs, alerts, scan results and inventories under `/data`. Keep the new volume attached across restarts. Enable authentication before exposing the dashboard outside loopback.
+
+Use the supplied Compose file with `VPS_MONITOR_TAG=latest docker compose up -d --no-build`. The default address is http://127.0.0.1:6789.
+
+### Logging and administration
+
+Search live and stored logs across hosts, containers and Compose projects, including removed containers. Manage log retention, redaction, backups, notification rules, alert silences and audit history in Settings. Configure local users, OpenID Connect and scoped API tokens. Coolify and Dokploy let you save deployment settings and apply them separately.
+
+### CLI and MCP
+
+Download the client for your platform from [GitHub Releases](https://github.com/hhftechnology/vps-monitor/releases). Verify its checksum and configure a scoped token from Settings. Use `vps-monitor --help` for the command list. The `vps-monitor mcp` command serves tools over standard input and output.
+
+### Release workflow
+
+Development images use the dev and commit-specific tags. An approved pull request from dev merged into main triggers automated versioning, multi-platform image verification, publication and a GitHub release with a generated changelog.
+
 ### Using Docker Compose
 
 ```yaml
@@ -184,7 +203,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /proc:/host/proc:ro
-      - ./data:/data
+      - ./vps-monitor-v3-data:/data
     environment:
       - READONLY_MODE=false
       - DOCKER_HOSTS=local=unix:///var/run/docker.sock
@@ -210,8 +229,8 @@ In another terminal, run the mobile client:
 
 ```bash
 cd mobile
-npm install
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
 Then:
@@ -245,32 +264,35 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /proc:/host/proc:ro
-      - ./data:/data
+      - ./vps-monitor-v3-data:/data
     environment:
       - JWT_SECRET=your-secret-key-minimum-32-characters
       - ADMIN_USERNAME=admin
-      - ADMIN_PASSWORD_SALT=mysalt
-      # Hash of "admin123mysalt"
-      - ADMIN_PASSWORD=200ceb26807d6bf99fd6f4f0d1ca54d410af42fd47c58747466549a8f2762e15
+      - ADMIN_PASSWORD
 ```
 
-Generate password hash:
+Set `ADMIN_PASSWORD` to the bcrypt hash of the administrator password. Generate it at an interactive prompt with Apache's `htpasswd` and copy the entire output after the colon.
 
 ```bash
-# Format: echo -n "password+salt" | shasum -a 256
-
-[![Discuss on the HHF forum](https://img.shields.io/badge/discuss-forum.hhf.technology-5E35B1?logo=discourse&logoColor=white)](https://forum.hhf.technology/c/docker-deploy-tools/vps-monitor)
-echo -n "admin123mysalt" | shasum -a 256 | awk '{print $1}'
+htpasswd -nBC 10 admin
 ```
+
+In a Compose `.env` file, enclose the hash in single quotes so the dollar signs remain literal. Remove `ADMIN_PASSWORD_SALT` before starting the server.
+
+### Upgrading authentication and connections
+
+- **Older SHA-256 passwords require a reset.** Before upgrading a file-backed installation, reset each affected local password through the previous version if it supports bcrypt. Otherwise, stop the service, back up its configuration, and replace the affected `auth.users[].passwordHash` values with newly generated bcrypt hashes. Remove their `passwordSalt` fields. Update the mirrored `auth.adminPasswordHash` and remove `auth.adminPasswordSalt` for the original administrator as well. For an older single-admin file, update those admin fields before first start. The server refuses unsupported hashes instead of disabling sign-in.
+- Save a Coolify or Dokploy host before testing it. A test uses the saved server address and credentials. Use the final API URL because the client does not follow redirects.
+- Proxy and Pangolin credentials stay in memory on mobile. Reconnect after restarting the app. Direct connections still support saved sessions and background polling.
 
 ## Installation
 
 ### Prerequisites
 
 - Docker 20.10 or higher
-- Go 1.24 or higher (for building from source)
-- Node.js 20 or higher with Bun (for frontend development)
-- Node.js 20 or higher with npm (for mobile development)
+- Go 1.27.5 (for building from source)
+- Node.js 24 with pnpm 12.29.0 (for frontend development)
+- Node.js 24 with pnpm 12.29.0 (for mobile development)
 
 ### From Source
 
@@ -279,29 +301,32 @@ echo -n "admin123mysalt" | shasum -a 256 | awk '{print $1}'
 git clone https://github.com/hhftechnology/vps-monitor.git
 cd vps-monitor
 
-# Build backend
-cd home
-go build -o vps-monitor ./cmd/server
-
 # Build frontend
-cd ../frontend
-bun install
-bun run build
+cd frontend
+pnpm install --frozen-lockfile
+pnpm run build
+
+# Build backend and CLI
+cd ../home
+cp -r ../frontend/dist internal/static/
+go build -o vps-monitor ./cmd/server
+go build -o bin/vps-monitor ./cmd/vps-monitor
 
 # Build mobile web bundle
 cd ../mobile
-npm install
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 
 # Run
-./vps-monitor
+cd ../home
+CONFIG_PATH="$PWD/data/config.json" ./vps-monitor
 ```
 
 ### Using Docker
 
 ```bash
 docker pull hhftechnology/vps-monitor:latest
-docker run -d -p 6789:6789 -v /var/run/docker.sock:/var/run/docker.sock hhftechnology/vps-monitor:latest
+docker run -d -p 127.0.0.1:6789:6789 -v vps-monitor-v3-data:/data -v /var/run/docker.sock:/var/run/docker.sock hhftechnology/vps-monitor:latest
 ```
 
 ## Configuration
@@ -314,8 +339,7 @@ docker run -d -p 6789:6789 -v /var/run/docker.sock:/var/run/docker.sock hhftechn
 |----------|-------------|---------|
 | `JWT_SECRET` | Secret key for JWT tokens (min 32 chars) | None (auth disabled) |
 | `ADMIN_USERNAME` | Admin username | None |
-| `ADMIN_PASSWORD` | SHA256 hash of (password + salt) | None |
-| `ADMIN_PASSWORD_SALT` | Salt for SHA256 password hashing | None |
+| `ADMIN_PASSWORD` | bcrypt password hash | None |
 
 Authentication is disabled when these variables are not set.
 
@@ -325,8 +349,8 @@ Authentication is disabled when these variables are not set.
 |----------|-------------|---------|
 | `READONLY_MODE` | Disable mutating operations | `false` |
 | `HOSTNAME_OVERRIDE` | Custom hostname to display in UI | System hostname |
-| `BACKEND_PORT` | Backend server port | `6789` |
-| `FRONTEND_PORT` | Frontend dev server port | `2345` |
+| `CONFIG_PATH` | Configuration file inside the data directory | `/data/config.json` |
+| `LOG_STORE_ENABLED` | Persist logs across restarts | `true` |
 
 #### Docker Configuration
 
@@ -533,7 +557,7 @@ mobile/
 ### Key Technologies
 
 **Backend:**
-- Go 1.24+
+- Go 1.27.5
 - Chi v5 router
 - Docker SDK v28
 - gorilla/websocket
@@ -544,8 +568,8 @@ mobile/
 - TypeScript 5.7
 - TanStack Router and Query
 - Tailwind CSS 4
-- Shadcn UI with Radix
-- Vite 7
+- YADS and Base UI
+- Vite 8
 
 ## Development
 
@@ -562,44 +586,44 @@ The server runs on port 6789.
 
 ```bash
 cd frontend
-bun install
-bun run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-The dev server runs on port 2345 with API proxy to localhost:6789.
+The dev server runs on port 5173 with API proxy to localhost:6789.
 
 ### Mobile Development
 
 ```bash
 cd mobile
-npm install
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
 Typecheck, lint, and test the mobile app:
 
 ```bash
 cd mobile
-npx tsc -p tsconfig.app.json --noEmit
-npm run lint
-npm test
+pnpm exec tsc -p tsconfig.app.json --noEmit
+pnpm run lint
+pnpm run test
 ```
 
 Build the mobile web bundle:
 
 ```bash
 cd mobile
-npm run build
+pnpm run build
 ```
 
 Capacitor workflows:
 
 ```bash
 cd mobile
-npm run build:mobile
-npm run cap:sync
-npm run cap:android
-npm run cap:ios
+pnpm run build:mobile
+pnpm run cap:sync
+pnpm run cap:android
+pnpm run cap:ios
 ```
 
 The mobile app now also includes:
@@ -612,15 +636,15 @@ The mobile app now also includes:
 ```bash
 # Backend
 cd home
-go test ./...
+go test -race -timeout 15m ./...
 
 # Frontend
-cd frontend
-bun run test
+cd ../frontend
+pnpm run test
 
 # Mobile
 cd ../mobile
-npm test
+pnpm run test
 ```
 
 ### Mobile API smoke test
@@ -639,17 +663,18 @@ For the full real-device/mobile validation flow, see:
 ### Building for Production
 
 ```bash
-# Backend
-cd home
-go build -o vps-monitor ./cmd/server
-
 # Frontend
 cd frontend
-bun run build
+pnpm run build
+
+# Backend
+cd ../home
+cp -r ../frontend/dist internal/static/
+go build -o vps-monitor ./cmd/server
 
 # Mobile
 cd ../mobile
-npm run build
+pnpm run build
 ```
 
 The frontend build output is served by the backend from the embedded filesystem.
@@ -671,13 +696,12 @@ sudo usermod -aG docker $USER
 
 ### Authentication not working
 
-1. Verify all four environment variables are set:
+1. For environment-based sign-in, verify these three variables are set:
    - `JWT_SECRET`
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD`
-   - `ADMIN_PASSWORD_SALT`
 
-2. Ensure `ADMIN_PASSWORD` is the SHA256 hash of `password + salt`, not plaintext
+2. Check that `ADMIN_PASSWORD` contains the full bcrypt hash and that `ADMIN_PASSWORD_SALT` is unset.
 
 3. Check JWT_SECRET is at least 32 characters
 
@@ -699,6 +723,8 @@ sudo usermod -aG docker $USER
 See the [Multi-Host Setup Guide](./multi-host.md) for detailed SSH configuration and troubleshooting.
 
 ## License
+
+VPS Monitor is published by HHFTECHNOLOGY. The design system includes its [MIT license](frontend/src/design-system/LICENSE).
 
 GPL-3.0 License. See [LICENSE](./LICENSE) for details.
 

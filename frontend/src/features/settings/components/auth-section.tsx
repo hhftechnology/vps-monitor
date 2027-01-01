@@ -1,141 +1,105 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
+import type { UpdateAuthPayload } from "../api/update-auth";
 import { useUpdateAuth } from "../hooks/use-settings";
 import type { AuthConfig } from "../types";
-import { EnvBadge } from "./env-badge";
+import { SaveButton } from "./save-button";
+import { EnvBadge, Field, SettingsSection } from "./settings-ui";
 
 interface AuthSectionProps {
-  config: AuthConfig;
+	config: AuthConfig;
 }
 
 export function AuthSection({ config }: AuthSectionProps) {
-  const isEnv = config.source === "env";
-  const [enabled, setEnabled] = useState(config.enabled);
-  const [username, setUsername] = useState(config.adminUsername ?? "");
-  const [password, setPassword] = useState("");
+	const isEnv = config.source === "env";
+	const [enabled, setEnabled] = useState(config.enabled);
+	const [username, setUsername] = useState("");
+	const [password, setPassword] = useState("");
 
-  const mutation = useUpdateAuth();
+	const mutation = useUpdateAuth();
 
-  const hasChanges =
-    enabled !== config.enabled ||
-    username !== (config.adminUsername ?? "") ||
-    password.length > 0;
+	// Turning auth on is when the first admin is set up. Once it is on, users
+	// are managed in the list below.
+	const turningOn = enabled && !config.enabled;
+	const hasChanges = enabled !== config.enabled;
 
-  function handleSave() {
-    const trimmedUsername = username.trim();
+	function handleSave() {
+		if (turningOn && password && !username.trim()) {
+			toast.error("Username is required");
+			return;
+		}
 
-    if (enabled && !trimmedUsername) {
-      toast.error("Username is required when enabling auth");
-      return;
-    }
-    if (enabled && !config.passwordConfigured && !password) {
-      toast.error("Password is required when first enabling auth");
-      return;
-    }
+		const payload: UpdateAuthPayload = { enabled };
+		if (turningOn && password) {
+			payload.adminUsername = username.trim();
+			payload.newPassword = password;
+		}
 
-    mutation.mutate(
-      {
-        enabled,
-        adminUsername: trimmedUsername,
-        ...(password ? { newPassword: password } : {}),
-      },
-      {
-        onSuccess: (msg) => {
-          toast.success(msg);
-          setUsername(trimmedUsername);
-          setPassword("");
-        },
-        onError: (err) => toast.error(err.message),
-      },
-    );
-  }
+		mutation.mutate(payload, {
+			onSuccess: (msg) => {
+				toast.success(msg);
+				setPassword("");
+			},
+			onError: (err) => toast.error(err.message),
+		});
+	}
 
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <CardTitle>Authentication</CardTitle>
-          {isEnv && <EnvBadge />}
-        </div>
-        <CardDescription>
-          Protect the dashboard with username and password authentication.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-center gap-3">
-          <Switch
-            id="auth-enabled"
-            checked={enabled}
-            onCheckedChange={(checked) => {
-              setEnabled(checked);
-              if (!checked) setPassword("");
-            }}
-            disabled={isEnv}
-          />
-          <Label htmlFor="auth-enabled" className="cursor-pointer">
-            {enabled ? "Enabled" : "Disabled"}
-          </Label>
-        </div>
+	return (
+		<SettingsSection
+			title="Authentication"
+			description="Require signing in to use the dashboard."
+			badge={isEnv && <EnvBadge />}
+			action={
+				<Switch
+					id="auth-enabled"
+					aria-label="Enable authentication"
+					checked={enabled}
+					onCheckedChange={(checked) => {
+						setEnabled(checked);
+						if (!checked) setPassword("");
+					}}
+					disabled={isEnv}
+					className="relative after:absolute after:-inset-x-1 after:-inset-y-3"
+				/>
+			}
+		>
+			{hasChanges && !isEnv && (
+				<div className="space-y-4">
+					{turningOn && (
+						<div className="max-w-xs space-y-4">
+							<Field
+								id="admin-username"
+								label="Admin username"
+								hint="Leave both blank to keep the admins already in the list."
+							>
+								<Input
+									id="admin-username"
+									name="adminUsername"
+									value={username}
+									onChange={(e) => setUsername(e.target.value)}
+									placeholder="admin"
+								/>
+							</Field>
+							<Field id="admin-password" label="Password">
+								<Input
+									id="admin-password"
+									name="newPassword"
+									type="password"
+									autoComplete="new-password"
+									value={password}
+									onChange={(e) => setPassword(e.target.value)}
+								/>
+							</Field>
+						</div>
+					)}
 
-        {enabled && (
-          <div className="space-y-3 max-w-sm">
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-username">Admin username</Label>
-              <Input
-                id="admin-username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                disabled={isEnv}
-                placeholder="admin"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-password">
-                {config.enabled ? "New password (leave blank to keep current)" : "Password"}
-              </Label>
-              <Input
-                id="admin-password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={isEnv}
-                placeholder={config.enabled ? "Leave blank to keep current" : "Enter password"}
-              />
-            </div>
-          </div>
-        )}
-
-        {hasChanges && !isEnv && (
-          <Button
-            size="sm"
-            disabled={mutation.isPending}
-            onClick={handleSave}
-          >
-            {mutation.isPending ? (
-              <>
-                <Spinner className="size-3" />
-                Saving...
-              </>
-            ) : (
-              "Save changes"
-            )}
-          </Button>
-        )}
-      </CardContent>
-    </Card>
-  );
+					<SaveButton isPending={mutation.isPending} onClick={handleSave} />
+				</div>
+			)}
+		</SettingsSection>
+	);
 }

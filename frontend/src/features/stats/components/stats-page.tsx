@@ -3,9 +3,9 @@ import { PlayIcon, RefreshCcwIcon, SquareIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useContainersQuery } from "@/features/containers/hooks/use-containers-query";
 
 import { ContainerStatsCard } from "./container-stats-card";
@@ -66,11 +66,13 @@ export function StatsPage() {
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-8">
-          <Spinner className="mr-2 size-4" />
-          Loading containers...
-        </CardContent>
+      <Card aria-busy="true" aria-label="Loading stats" className="gap-4">
+        <span role="status" className="sr-only">Loading stats…</span>
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-10 w-full max-w-sm" />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2].map((key) => <Skeleton key={key} className="h-36 w-full" />)}
+        </div>
       </Card>
     );
   }
@@ -78,8 +80,9 @@ export function StatsPage() {
   if (error) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-destructive">
-          Failed to load containers: {error.message}
+        <CardContent role="alert" className="space-y-3 px-0 py-8 text-center [overflow-wrap:anywhere]">
+          <p className="text-destructive">Failed to load containers: {error.message}</p>
+          <Button variant="outline" disabled={isRefetching} onClick={() => refetch()}>Retry</Button>
         </CardContent>
       </Card>
     );
@@ -88,10 +91,10 @@ export function StatsPage() {
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
+        <CardHeader className="min-w-0 grid-cols-1 px-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
-              <CardTitle>Container Stats</CardTitle>
+              <h1 className="text-xl font-semibold tracking-tight">Container Stats</h1>
               <p className="text-sm text-muted-foreground">
                 Real-time resource monitoring for running containers
               </p>
@@ -102,7 +105,8 @@ export function StatsPage() {
               </Badge>
               <Button
                 variant="outline"
-                size="sm"
+                size="icon"
+                aria-label="Refresh stats"
                 onClick={() => refetch()}
                 disabled={isRefetching}
               >
@@ -112,22 +116,24 @@ export function StatsPage() {
               </Button>
             </div>
           </div>
-          <div className="flex items-center gap-4 pt-4">
+          <div className="flex flex-wrap items-center gap-3 pt-2">
             <Input
+              aria-label="Search containers"
               placeholder="Search containers..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              className="max-w-sm"
+              className="min-w-0 w-full sm:max-w-sm"
             />
             <div className="flex gap-2">
               <Button
                 variant="outline"
-                size="sm"
+                className="min-h-10"
+                disabled={!filteredContainers.length}
                 onClick={allEnabled ? handleDisableAll : handleEnableAll}
               >
                 {allEnabled ? (
                   <>
-                    <SquareIcon className="mr-2 size-4" />
+                    <SquareIcon className="size-4" />
                     Stop All
                   </>
                 ) : (
@@ -142,21 +148,26 @@ export function StatsPage() {
         </CardHeader>
       </Card>
 
+      {data?.hostErrors?.map(({ host, message }) => (
+        <p role="status" className="text-feedback-warning-foreground [overflow-wrap:anywhere]" key={host}>{host}: {message}</p>
+      ))}
       {runningContainers.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
-            No running containers found. Stats are only available for running
-            containers.
+            {data?.hostErrors?.length
+              ? "No running containers reported by reachable hosts."
+              : "Start a container to view its live stats."}
           </CardContent>
         </Card>
       ) : filteredContainers.length === 0 ? (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground">
-            No containers match your search
+            <p>No containers match your search.</p>
+            <Button variant="ghost" onClick={() => setSearchText("")}>Clear search</Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filteredContainers.map((container) => (
             <ContainerStatsCard
               key={container.id}

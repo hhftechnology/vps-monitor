@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/notifications";
 
 import { startScan, type StartScanParams } from "../api/start-scan";
 import { startBulkScan, type StartBulkScanParams } from "../api/start-bulk-scan";
