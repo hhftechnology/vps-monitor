@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,6 +46,11 @@ func TestHistoryListLimitAndNonNil(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		h.append(models.Alert{ID: strconv.Itoa(i)})
 	}
+	all := h.list(math.MaxInt)
+	if len(all) != 5 {
+		t.Fatalf("oversized limit returned %d entries", len(all))
+	}
+	all[0].ID = "changed"
 	if got := h.list(2); len(got) != 2 || got[0].ID != "5" {
 		t.Fatalf("list(2) = %#v, want 2 newest entries", got)
 	}

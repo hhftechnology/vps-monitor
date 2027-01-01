@@ -179,6 +179,13 @@ const Login = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {connectionDraft.mode !== "direct" && (
+              <p className="rounded-lg bg-surface-background-subtle p-3 text-sm text-content-primary">
+                This connection lasts until you close or reload the app. Reconnect with your
+                {connectionDraft.mode === "proxy-basic" ? " proxy credentials" : " Pangolin token"} each time.
+                Background alert polling is available only in Direct mode.
+              </p>
+            )}
             <div className="space-y-2">
               <label htmlFor="server-url">{modeTitle}</label>
               <Input
@@ -202,7 +209,7 @@ const Login = () => {
               <p className="text-xs text-content-subtle">
                 Enter a domain, IP, or <code>host:port</code>. Include{" "}
                 <code>http://</code> or <code>https://</code> only if you want to
-                force the scheme.
+                force the scheme. Leave credentials, query parameters and fragments out of the URL.
               </p>
             </div>
 

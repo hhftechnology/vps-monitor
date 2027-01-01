@@ -40,10 +40,11 @@ function hasUrlScheme(value: string): boolean {
   return /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//.test(value);
 }
 
-function isValidHttpUrl(value: string): boolean {
+export function isValidHttpUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      !url.username && !url.password && !url.search && !url.hash;
   } catch {
     return false;
   }
@@ -98,8 +99,13 @@ export function finalizeConnectionProfile(
   baseUrl = draft.baseUrl,
 ): ConnectionProfile {
   return normalizeConnectionProfileDraft({
-    ...draft,
+    mode: draft.mode,
     baseUrl,
+    allowInsecure: draft.allowInsecure,
+    proxyUsername: draft.mode === "proxy-basic" ? draft.proxyUsername : "",
+    proxyPassword: draft.mode === "proxy-basic" ? draft.proxyPassword : "",
+    pangolinToken: draft.mode === "pangolin" ? draft.pangolinToken : "",
+    pangolinTokenParam: draft.mode === "pangolin" ? draft.pangolinTokenParam : DEFAULT_PANGOLIN_TOKEN_PARAM,
   });
 }
 
@@ -129,22 +135,5 @@ export function isConnectionDraftComplete(draft: ConnectionProfileDraft): boolea
     return Boolean(parsePangolinAccessToken(draft.pangolinToken));
   }
 
-  return true;
-}
-
-export function serializeConnectionProfile(profile: ConnectionProfile): string {
-  return JSON.stringify(finalizeConnectionProfile(profile));
-}
-
-export function parseStoredConnectionProfile(value: string | null): ConnectionProfile | null {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(value) as Partial<ConnectionProfile>;
-    return finalizeConnectionProfile(normalizeConnectionProfileDraft(parsed));
-  } catch {
-    return null;
-  }
+  return draft.mode === "direct";
 }

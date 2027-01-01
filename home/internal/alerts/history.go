@@ -94,12 +94,8 @@ func (h *history) list(limit int) []models.Alert {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if limit > len(h.entries) {
-		limit = len(h.entries)
-	}
-	out := make([]models.Alert, limit)
-	copy(out, h.entries[:limit])
-	return out
+	// Allocate only for entries already retained by the bounded store.
+	return append([]models.Alert{}, h.entries[:min(limit, len(h.entries))]...)
 }
 
 // clear empties the history and persists the empty state immediately.

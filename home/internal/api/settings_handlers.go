@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -225,8 +224,8 @@ func (ar *APIRouter) UpdateCoolifyHosts(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, fmt.Sprintf("invalid host name: %q", h.HostName), http.StatusBadRequest)
 			return
 		}
-		if !isValidCoolifyURL(h.APIURL) {
-			http.Error(w, fmt.Sprintf("invalid API URL: %q (must start with http:// or https://)", h.APIURL), http.StatusBadRequest)
+		if !isValidPlatformURL(h.APIURL) {
+			http.Error(w, "Invalid Coolify API URL", http.StatusBadRequest)
 			return
 		}
 		if seen[h.HostName] {
@@ -404,9 +403,6 @@ func (ar *APIRouter) UpdateAuth(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		// New passwords are stored as bcrypt hashes. Existing SHA256 hashes
-		// keep working (ValidateCredentials detects the format by prefix)
-		// until the password is next changed.
 		var err error
 		if hash, err = auth.HashPassword(req.NewPassword); err != nil {
 			http.Error(w, "failed to hash password", http.StatusInternalServerError)
@@ -528,61 +524,50 @@ func (ar *APIRouter) TestDockerHost(w http.ResponseWriter, r *http.Request) {
 	WriteJsonResponse(w, http.StatusOK, response)
 }
 
+func isValidPlatformURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") &&
+		u.Hostname() != "" && u.User == nil && !u.ForceQuery && u.RawQuery == "" && !strings.Contains(raw, "#")
+}
+
+// The address identifies a saved row and guards against stale edits. Only the
+// registry snapshot supplies outbound URLs and credentials. Older clients echo
+// the token mask when testing a row.
+type platformTestRequest struct {
+	HostName string `json:"hostName"`
+	APIURL   string `json:"apiURL"`
+	APIToken string `json:"apiToken"`
+	ServerID string `json:"serverId"`
+}
+
+func (req platformTestRequest) matches(name, address string) bool {
+	return name != "" && name == req.HostName && isValidPlatformURL(address) &&
+		strings.TrimRight(address, "/") == strings.TrimRight(req.APIURL, "/") &&
+		(req.APIToken == "" || req.APIToken == secretMask)
+}
+
 // TestCoolifyHost handles POST /api/v1/settings/test/coolify-host.
 func (ar *APIRouter) TestCoolifyHost(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		HostName string `json:"hostName"`
-		APIURL   string `json:"apiURL"`
-		APIToken string `json:"apiToken"`
-	}
+	var req platformTestRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if req.APIURL == "" || req.APIToken == "" {
-		http.Error(w, "apiURL and apiToken are required", http.StatusBadRequest)
-		return
-	}
-
-	if config.ValidateCoolifyAPIURL(req.APIURL) != nil {
-		http.Error(w, "invalid or disallowed Coolify API URL", http.StatusBadRequest)
-		return
-	}
-
-	// Resolve masked token.
-	token := req.APIToken
-	if token == secretMask {
-		fc := ar.manager.FileConfigSnapshot()
-		for _, ch := range fc.CoolifyHosts {
-			if ch.HostName == req.HostName && strings.TrimRight(ch.APIURL, "/") == strings.TrimRight(req.APIURL, "/") {
-				token = ch.APIToken
-				break
-			}
+	for _, saved := range ar.registry.Config().CoolifyHosts {
+		if !req.matches(saved.HostName, saved.APIURL) || saved.APIToken == "" {
+			continue
 		}
-		if token == secretMask {
-			http.Error(w, "no stored token found; provide the actual token", http.StatusBadRequest)
-			return
+		client := coolify.NewSingleClient(strings.TrimRight(saved.APIURL, "/"), saved.APIToken)
+		err := client.TestConnection(r.Context())
+		message := "Connection successful"
+		if err != nil {
+			message = "Could not connect to Coolify. Check the saved API URL and token."
 		}
-	}
-
-	client := coolify.NewSingleClient(strings.TrimRight(req.APIURL, "/"), token)
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-
-	if err := client.TestConnection(ctx); err != nil {
-		log.Printf("Coolify test connection failed: %v", err)
-		WriteJsonResponse(w, http.StatusOK, map[string]any{
-			"success": false,
-			"message": fmt.Sprintf("Connection failed: %v", err),
-		})
+		WriteJsonResponse(w, http.StatusOK, map[string]any{"success": err == nil, "message": message})
 		return
 	}
-
-	WriteJsonResponse(w, http.StatusOK, map[string]any{
-		"success": true,
-		"message": "Connection successful",
-	})
+	http.Error(w, "Save the Coolify host before testing its connection.", http.StatusBadRequest)
 }
 
 // settingsErrorStatus maps manager errors to appropriate HTTP status codes.
@@ -610,10 +595,6 @@ func isValidDockerHostURL(host string) bool {
 	default:
 		return false
 	}
-}
-
-func isValidCoolifyURL(raw string) bool {
-	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
 }
 
 func (ar *APIRouter) UpdateBot(w http.ResponseWriter, r *http.Request) {

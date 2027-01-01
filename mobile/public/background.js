@@ -2,12 +2,20 @@
 // This runs in a minimal JS context with limited APIs
 // Available: fetch, console, CapacitorNotifications, CapacitorKV
 
-const connectionKey = "vps-monitor-background-connection";
+const connectionKey = "vps-monitor-background-direct";
+const legacyKey = "vps-monitor-background-connection";
 
 addEventListener("syncConnection", (resolve, reject, details) => {
-  if (details?.profile) CapacitorKV.set(connectionKey, JSON.stringify(details));
-  else CapacitorKV.remove(connectionKey);
-  CapacitorKV.remove("vps-monitor-alert-count");
+  CapacitorKV.remove(legacyKey);
+  const profile = details?.profile;
+  const next = profile?.mode === "direct" && profile.baseUrl
+    ? JSON.stringify({ baseUrl: profile.baseUrl, token: details.token })
+    : null;
+  if (!next || next !== storedValue(connectionKey)) {
+    if (next) CapacitorKV.set(connectionKey, next);
+    else CapacitorKV.remove(connectionKey);
+    CapacitorKV.remove("vps-monitor-alert-count");
+  }
   resolve();
 });
 
@@ -18,33 +26,16 @@ function storedValue(key) {
 
 addEventListener("checkAlerts", async (resolve) => {
   try {
+    // A scheduled check can run after an upgrade but before the UI boots.
+    CapacitorKV.remove(legacyKey);
     const current = storedValue(connectionKey);
     if (!current) return;
-    const { profile: connectionProfile, token } = JSON.parse(current);
-    const apiUrl = connectionProfile?.baseUrl;
+    const { baseUrl: apiUrl, token } = JSON.parse(current);
     if (!apiUrl) return;
 
     const headers = { "Content-Type": "application/json" };
-    if (connectionProfile?.mode === "proxy-basic") {
-      headers["Authorization"] = "Basic " + btoa(
-        (connectionProfile.proxyUsername || "") + ":" + (connectionProfile.proxyPassword || ""),
-      );
-    } else if (token) {
-      headers["Authorization"] = "Bearer " + token;
-    }
-
-    if (connectionProfile?.mode === "pangolin" && connectionProfile.pangolinToken) {
-      const splitIndex = connectionProfile.pangolinToken.indexOf(".");
-      if (splitIndex > 0 && splitIndex < connectionProfile.pangolinToken.length - 1) {
-        headers["P-Access-Token-Id"] = connectionProfile.pangolinToken.slice(0, splitIndex);
-        headers["P-Access-Token"] = connectionProfile.pangolinToken.slice(splitIndex + 1);
-      }
-    }
-
+    if (token) headers.Authorization = "Bearer " + token;
     const requestUrl = new URL(apiUrl + "/api/v1/alerts");
-    if (connectionProfile?.mode === "proxy-basic" && token) {
-      requestUrl.searchParams.set("token", token);
-    }
 
     const res = await fetch(requestUrl.toString(), { headers: headers });
     if (!res.ok || storedValue(connectionKey) !== current) return;

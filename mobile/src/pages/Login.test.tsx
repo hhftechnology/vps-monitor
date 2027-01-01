@@ -48,6 +48,7 @@ describe("Login page", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Proxy" }));
+    expect(screen.getByText(/Reconnect with your proxy credentials/)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByLabelText("Proxy username")).toBeInTheDocument();
@@ -76,6 +77,7 @@ describe("Login page", () => {
     render(<Login />);
 
     fireEvent.click(screen.getByRole("button", { name: "Pangolin" }));
+    expect(screen.getByText(/Reconnect with your Pangolin token/)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByLabelText("Pangolin access token")).toBeInTheDocument();

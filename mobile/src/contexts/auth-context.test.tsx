@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "./auth-context";
+import { clearConnectionProfile, getAuthToken } from "@/lib/api-client";
 import type { ConnectionProfileDraft } from "@/lib/connection";
 
 function createDraft(
@@ -46,6 +47,7 @@ function Harness({
 
 describe("AuthProvider", () => {
   beforeEach(() => {
+    clearConnectionProfile();
     localStorage.clear();
   });
 
@@ -87,7 +89,7 @@ describe("AuthProvider", () => {
     expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
   });
 
-  it("persists the full profile and bearer token on authenticated login", async () => {
+  it("keeps a proxy login and its bearer token in memory until logout", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ cpu: 12 }), {
@@ -124,16 +126,31 @@ describe("AuthProvider", () => {
       expect(screen.getByTestId("token")).toHaveTextContent("jwt-token");
     });
 
-    expect(JSON.parse(localStorage.getItem("vps-monitor-connection-profile") || "{}")).toMatchObject(
-      {
-        mode: "proxy-basic",
-        baseUrl: "https://proxy.example.com",
-        proxyUsername: "alice",
-        proxyPassword: "secret",
-      },
-    );
-    expect(localStorage.getItem("vps-monitor-token")).toBe("jwt-token");
+    expect(getAuthToken()).toBe("jwt-token");
+    expect(localStorage.getItem("vps-monitor-connection-profile")).toBeNull();
+    expect(localStorage.getItem("vps-monitor-token")).toBeNull();
     expect(localStorage.getItem("vps-monitor-url-only")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Logout" }));
+    expect(getAuthToken()).toBe("");
+  });
+
+  it.each(["proxy-basic", "pangolin", "unknown"])("clears a legacy %s session without falling back to direct", (mode) => {
+    localStorage.setItem("vps-monitor-connection-profile", JSON.stringify(createDraft({
+      mode: mode as ConnectionProfileDraft["mode"], proxyPassword: "secret", pangolinToken: "id.value",
+    })));
+    localStorage.setItem("vps-monitor-api-url", "https://legacy.example.com");
+    localStorage.setItem("vps-monitor-token", "legacy-jwt");
+    localStorage.setItem("vps-monitor-url-only", "1");
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthProvider><Harness draft={createDraft()} /></AuthProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
+    expect(screen.getByTestId("token")).toBeEmptyDOMElement();
+    for (const key of ["connection-profile", "api-url", "token", "url-only"]) {
+      expect(localStorage.getItem("vps-monitor-" + key)).toBeNull();
+    }
   });
 
   it("migrates legacy url-only storage into the new profile shape on boot", () => {
@@ -185,6 +202,8 @@ describe("AuthProvider", () => {
       expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
     });
 
+    expect(localStorage.getItem("vps-monitor-api-url")).toBe("https://monitor.example.com");
+    expect(localStorage.getItem("vps-monitor-token")).toBe("jwt-token");
     fireEvent.click(screen.getByRole("button", { name: "Logout" }));
 
     await waitFor(() => {

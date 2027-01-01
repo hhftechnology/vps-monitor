@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/hhftechnology/vps-monitor/internal/config"
 	"github.com/hhftechnology/vps-monitor/internal/models"
-	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -23,7 +23,7 @@ var (
 	ErrInvalidToken        = errors.New("invalid token")
 	ErrTokenExpired        = errors.New("token has expired")
 	ErrMissingEnvVars      = errors.New("missing required environment variables")
-	ErrInvalidPasswordHash = errors.New("ADMIN_PASSWORD must be a valid bcrypt hash. Generate one with: htpasswd -bnBC 10 '' yourPassword | tr -d ':'")
+	ErrInvalidPasswordHash = errors.New("local passwords require a bcrypt hash; reset legacy passwords and remove ADMIN_PASSWORD_SALT")
 )
 
 // User roles. They mean the same as API token scopes, so the same checks gate
@@ -46,7 +46,6 @@ type Service struct {
 
 type account struct {
 	passwordHash string
-	salt         string
 	role         string
 	// stamp ties a session to the password it was issued under, so resetting
 	// the password ends the sessions signed in with the old one.
@@ -72,38 +71,37 @@ func NewService(fileAuth *config.FileAuthConfig, oidcCfg *config.OIDCConfig) (*S
 	jwtSecret := os.Getenv("JWT_SECRET")
 	adminUsername := os.Getenv("ADMIN_USERNAME")
 	adminPasswordHash := os.Getenv("ADMIN_PASSWORD")
-	sha256Salt := os.Getenv("ADMIN_PASSWORD_SALT")
+	if os.Getenv("ADMIN_PASSWORD_SALT") != "" {
+		return nil, ErrInvalidPasswordHash
+	}
 
 	var s *Service
 	switch {
-	case jwtSecret == "" && adminUsername == "" && (adminPasswordHash == "" && sha256Salt == ""):
+	case jwtSecret == "" && adminUsername == "" && adminPasswordHash == "":
 		if fileAuth == nil || !fileAuth.Enabled || fileAuth.JWTSecret == "" {
 			return nil, nil
 		}
 		s = newService(fileAuth.JWTSecret)
 
 	// If some but not all are set, return an error
-	case jwtSecret == "" || adminUsername == "" || (adminPasswordHash == "" && sha256Salt == ""):
+	case jwtSecret == "" || adminUsername == "" || adminPasswordHash == "":
 		return nil, ErrMissingEnvVars
 
 	default:
-		// Without a salt, the password must be a bcrypt hash; validate it up
-		// front so a malformed hash fails at startup instead of on every login.
-		if sha256Salt == "" {
-			if _, err := bcrypt.Cost([]byte(adminPasswordHash)); err != nil {
-				return nil, ErrInvalidPasswordHash
-			}
-		}
 		s = newService(jwtSecret)
 		s.envAdmin = adminUsername
-		s.addAccount(adminUsername, adminPasswordHash, sha256Salt, RoleAdmin)
+		if err := s.addAccount(adminUsername, adminPasswordHash, RoleAdmin); err != nil {
+			return nil, err
+		}
 	}
 
 	if fileAuth != nil {
 		for _, u := range fileAuth.Users {
 			// The env admin wins a name clash, as env settings do elsewhere.
 			if _, taken := s.accounts[u.Username]; !taken {
-				s.addAccount(u.Username, u.PasswordHash, u.PasswordSalt, u.Role)
+				if err := s.addAccount(u.Username, u.PasswordHash, u.Role); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -121,13 +119,20 @@ func newService(jwtSecret string) *Service {
 	}
 }
 
-func (s *Service) addAccount(username, passwordHash, salt, role string) {
+func (s *Service) addAccount(username, passwordHash, role string) error {
+	if !isBcryptHash(passwordHash) || len(passwordHash) != 60 {
+		return ErrInvalidPasswordHash
+	}
+	if _, err := bcrypt.Cost([]byte(passwordHash)); err != nil {
+		return ErrInvalidPasswordHash
+	}
 	s.accounts[username] = account{
 		passwordHash: passwordHash,
-		salt:         salt,
 		role:         normalizeRole(role),
-		stamp:        s.stamp(passwordHash, salt),
+		// Preserve the stamp of bcrypt accounts across the upgrade.
+		stamp: s.stamp(passwordHash, ""),
 	}
+	return nil
 }
 
 // stamp derives a short, secret-keyed fingerprint of its parts.
@@ -160,25 +165,14 @@ var dummyHash = sync.OnceValue(func() []byte {
 	return hash
 })
 
-// ValidateCredentials checks a username and password against the local
-// accounts and returns the user they sign in. Bcrypt hashes and the legacy
-// SHA256+salt hashes are both supported. An unknown username and a wrong
-// password fail alike.
+// ValidateCredentials performs a bcrypt comparison even for an unknown account.
 func (s *Service) ValidateCredentials(username, password string) (models.User, error) {
 	acct, ok := s.accounts[username]
-
-	var passwordMatch bool
-	if ok && isBcryptHash(acct.passwordHash) {
-		passwordMatch = bcrypt.CompareHashAndPassword([]byte(acct.passwordHash), []byte(password)) == nil
-	} else {
-		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(password))
-		if ok {
-			hash := HashPasswordSHA256(password, acct.salt)
-			passwordMatch = subtle.ConstantTimeCompare([]byte(hash), []byte(acct.passwordHash)) == 1
-		}
+	hash := []byte(acct.passwordHash)
+	if !ok {
+		hash = dummyHash()
 	}
-
-	if !passwordMatch {
+	if err := bcrypt.CompareHashAndPassword(hash, []byte(password)); err != nil || !ok {
 		return models.User{}, ErrInvalidCredentials
 	}
 	return models.User{Username: username, Role: acct.role}, nil
@@ -270,12 +264,6 @@ func HashPassword(password string) (string, error) {
 		return "", err
 	}
 	return string(hash), nil
-}
-
-// HashPasswordSHA256 computes SHA256(password + salt) and returns the hex-encoded hash.
-func HashPasswordSHA256(password, salt string) string {
-	h := sha256.Sum256([]byte(password + salt))
-	return hex.EncodeToString(h[:])
 }
 
 // GenerateRandomHex generates a cryptographically random hex string of the given byte length.

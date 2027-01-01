@@ -3,12 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Capacitor } from "@capacitor/core";
 import {
   apiClient,
-  clearAuthToken,
   clearConnectionProfile,
   getAuthToken,
   getConnectionProfile,
   setConnectionProfile,
-  TOKEN_STORAGE_KEY,
   URL_ONLY_STORAGE_KEY,
   verifyConnection,
 } from "@/lib/api-client";
@@ -49,7 +47,9 @@ async function syncConnectionStateToNative(profile: ConnectionProfile | null, to
     await BackgroundRunner.dispatchEvent({
       label: "com.vps.monitor.mobile.check",
       event: "syncConnection",
-      details: { profile, token },
+      details: profile?.mode === "direct"
+        ? { profile: { mode: "direct", baseUrl: profile.baseUrl }, token }
+        : { profile: null, token: null },
     });
   } catch {
     // A missing native runner must not block foreground sign-in.
@@ -131,12 +131,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   useEffect(() => {
+    const connectionProfile = getConnectionProfile();
     const token = getAuthToken() || null;
     const urlOnly = localStorage.getItem(URL_ONLY_STORAGE_KEY) === "1";
-    const connectionProfile = getConnectionProfile();
+    const isAuthenticated = !!connectionProfile &&
+      (connectionProfile.mode !== "direct" || !!token || urlOnly);
+    void syncConnectionStateToNative(isAuthenticated ? connectionProfile : null, token);
 
     setState({
-      isAuthenticated: Boolean(connectionProfile) && (Boolean(token) || urlOnly),
+      isAuthenticated,
       isLoading: false,
       token,
       connectionProfile,
@@ -167,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await verifyConnection(resolvedProfile);
           currentStage = "login";
 
+          let token: string | null = null;
           if (credentials) {
             const data = await apiClient<{ token: string }>(
               "/api/v1/auth/login",
@@ -181,29 +185,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               },
             );
 
-            setConnectionProfile(resolvedProfile);
-            localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
-            localStorage.removeItem(URL_ONLY_STORAGE_KEY);
-            queryClient.clear();
-            await syncConnectionStateToNative(resolvedProfile, data.token);
-            setState({
-              isAuthenticated: true,
-              isLoading: false,
-              token: data.token,
-              connectionProfile: resolvedProfile,
-            });
-            return;
+            if (!data.token) throw new Error("The server did not return a session token.");
+            token = data.token;
           }
 
-          setConnectionProfile(resolvedProfile);
-          clearAuthToken();
-          localStorage.setItem(URL_ONLY_STORAGE_KEY, "1");
+          setConnectionProfile(resolvedProfile, token);
           queryClient.clear();
-          await syncConnectionStateToNative(resolvedProfile, null);
+          await syncConnectionStateToNative(resolvedProfile, token);
           setState({
             isAuthenticated: true,
             isLoading: false,
-            token: null,
+            token,
             connectionProfile: resolvedProfile,
           });
           return;
@@ -227,8 +219,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    clearAuthToken();
-    localStorage.removeItem(URL_ONLY_STORAGE_KEY);
     clearConnectionProfile();
     queryClient.clear();
     void syncConnectionStateToNative(null, null);

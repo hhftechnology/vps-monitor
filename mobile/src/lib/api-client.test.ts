@@ -3,7 +3,10 @@ import {
   apiClient,
   buildApiUrl,
   buildWsUrl,
+  clearConnectionProfile,
   CONNECTION_PROFILE_STORAGE_KEY,
+  getAuthToken,
+  getConnectionProfile,
   setConnectionProfile,
   verifyConnection,
 } from "./api-client";
@@ -35,13 +38,13 @@ describe("api-client", () => {
   });
 
   it("adds a token query parameter to HTTP requests in proxy mode", () => {
-    localStorage.setItem("vps-monitor-token", "secret-token");
     setConnectionProfile(
       createProfile({
         mode: "proxy-basic",
         proxyUsername: "alice",
         proxyPassword: "secret",
       }),
+      "secret-token",
     );
 
     expect(buildApiUrl("/api/v1/containers")).toBe(
@@ -92,8 +95,8 @@ describe("api-client", () => {
         proxyUsername: "alice",
         proxyPassword: "secret",
       }),
+      "secret-token",
     );
-    localStorage.setItem("vps-monitor-token", "secret-token");
 
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), {
@@ -188,21 +191,33 @@ describe("api-client", () => {
     );
   });
 
-  it("persists the serialized connection profile", () => {
-    const profile = createProfile({
-      mode: "proxy-basic",
-      proxyUsername: "alice",
-      proxyPassword: "secret",
-    });
+  it.each(["proxy-basic", "pangolin"] as const)("keeps %s credentials in memory only", (mode) => {
+    const profile = createProfile({ mode, proxyUsername: "alice", proxyPassword: "secret", pangolinToken: "id.value" });
+    const saved = vi.spyOn(localStorage, "setItem");
+    setConnectionProfile(profile, "jwt");
+    expect(saved).not.toHaveBeenCalled();
+    expect(getConnectionProfile()?.mode).toBe(mode);
+    expect(getAuthToken()).toBe("jwt");
+    expect(localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("vps-monitor-api-url")).toBeNull();
+    clearConnectionProfile();
+    expect(getConnectionProfile()).toBeNull();
+    expect(getAuthToken()).toBe("");
+  });
 
-    setConnectionProfile(profile);
+  it("drops inactive credentials when switching back to direct mode", () => {
+    setConnectionProfile(createProfile({ proxyPassword: "secret", pangolinToken: "id.value" }), "jwt");
+    expect(localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("vps-monitor-api-url")).toBe("https://monitor.example");
+    expect(getConnectionProfile()?.mode).toBe("direct");
+    expect(getConnectionProfile()?.proxyPassword).toBe("");
+    expect(getAuthToken()).toBe("jwt");
+  });
 
-    expect(JSON.parse(localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY) || "{}")).toMatchObject(
-      {
-        mode: "proxy-basic",
-        proxyUsername: "alice",
-        proxyPassword: "secret",
-      },
-    );
+  it.each(["proxy-basic", "pangolin"] as const)("rejects incomplete %s profiles before fetching", async (mode) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await expect(verifyConnection(createProfile({ mode }))).rejects.toThrow(/reconnect/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(() => buildWsUrl("/ws", {}, { profile: createProfile({ mode }) })).toThrow(/reconnect/i);
   });
 });

@@ -45,7 +45,7 @@ This app is a React + Vite + Capacitor mobile UI for monitoring and managing Doc
 
 ## Connection profile behavior
 
-The mobile app persists a full connection profile and applies it to both HTTP requests and WebSockets.
+Direct connections persist the server URL and the backend session token or URL-only flag. Proxy and Pangolin connections keep the entire session in memory, including the backend token. Reconnect after a reload or process restart. On upgrade, the app clears saved Proxy and Pangolin profiles and their sessions instead of treating their addresses as Direct connections.
 
 Supported transport modes:
 
@@ -55,7 +55,7 @@ Supported transport modes:
 
 Notes:
 
-- URL input accepts domains, IPs, and `host:port`
+- URL input accepts domains, IPs, and `host:port`. Use the separate credential fields. URLs with user information, query parameters or fragments are rejected.
 - Scheme-less input resolves as HTTPS first and only falls back to HTTP when Insecure/LAN Mode is enabled
 - Existing backend JWT auth remains layered on top of the transport profile
 - In proxy mode, protected HTTP API calls send the backend JWT as a `token` query param because the proxy already consumes the `Authorization` header
@@ -189,7 +189,7 @@ pnpm run cap:ios
 - Capacitor is configured in `capacitor.config.ts`
 - Native app lifecycle invalidates queries when the app returns to foreground
 - Splash screen, status bar, and keyboard behaviors are configured for native builds
-- The native background runner checks for changes in unacknowledged alerts.
+- The native background runner checks for changes in unacknowledged alerts for Direct connections only.
 
 ## Push notifications
 

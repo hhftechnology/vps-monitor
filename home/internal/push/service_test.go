@@ -21,7 +21,11 @@ func testSession(t *testing.T) (*auth.Service, auth.Claims) {
 	for _, k := range []string{"JWT_SECRET", "ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_PASSWORD_SALT"} {
 		t.Setenv(k, "")
 	}
-	svc, err := auth.NewService(&config.FileAuthConfig{Enabled: true, JWTSecret: "local-test-secret", Users: []config.User{{Username: "test", Role: auth.RoleAdmin, PasswordHash: "synthetic"}}}, nil)
+	hash, err := auth.HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(&config.FileAuthConfig{Enabled: true, JWTSecret: "local-test-secret", Users: []config.User{{Username: "test", Role: auth.RoleAdmin, PasswordHash: hash}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

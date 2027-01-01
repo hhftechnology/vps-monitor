@@ -1,10 +1,10 @@
 import {
   createDefaultConnectionProfileDraft,
   finalizeConnectionProfile,
+  isConnectionDraftComplete,
+  isValidHttpUrl,
   normalizeConnectionProfileDraft,
   parsePangolinAccessToken,
-  parseStoredConnectionProfile,
-  serializeConnectionProfile,
   type ConnectionProfile,
 } from "@/lib/connection";
 
@@ -37,6 +37,9 @@ export const TOKEN_STORAGE_KEY = "vps-monitor-token";
 export const URL_ONLY_STORAGE_KEY = "vps-monitor-url-only";
 export const CONNECTION_PROFILE_STORAGE_KEY = "vps-monitor-connection-profile";
 
+// Transport credentials and their associated backend session never leave memory.
+let transportSession: { profile: ConnectionProfile; token: string | null } | null = null;
+
 function headersToRecord(headers?: HeadersInit): Record<string, string> {
   if (!headers) {
     return {};
@@ -67,26 +70,12 @@ function encodeBase64(value: string): string {
   throw new Error("Base64 encoding is not available in this environment");
 }
 
-function getLegacyConnectionProfile(): ConnectionProfile | null {
-  const baseUrl = localStorage.getItem(API_URL_STORAGE_KEY);
-  if (!baseUrl) {
-    return null;
+function resolveConnectionProfile(profile?: ConnectionProfile | null): ConnectionProfile {
+  const current = profile === undefined ? getConnectionProfile() : profile;
+  if (!current || !isConnectionDraftComplete(current) || !isValidHttpUrl(current.baseUrl)) {
+    throw new Error("Please reconnect to the server.");
   }
-
-  return finalizeConnectionProfile(
-    normalizeConnectionProfileDraft({
-      ...createDefaultConnectionProfileDraft(),
-      baseUrl,
-    }),
-  );
-}
-
-function resolveConnectionProfile(profile?: ConnectionProfile | null): ConnectionProfile | null {
-  if (profile !== undefined) {
-    return profile;
-  }
-
-  return getConnectionProfile();
+  return current;
 }
 
 function appendQueryValue(
@@ -129,9 +118,9 @@ export async function apiClient<T = unknown>(
     ...rest
   } = options;
 
+  const resolvedProfile = resolveConnectionProfile(profile);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
-  const resolvedProfile = resolveConnectionProfile(profile);
 
   try {
     const res = await fetch(
@@ -154,8 +143,7 @@ export async function apiClient<T = unknown>(
     );
 
     if (res.status === 401 && !skipAuth) {
-      clearAuthToken();
-      localStorage.removeItem(URL_ONLY_STORAGE_KEY);
+      clearConnectionProfile();
       window.location.href = "/login";
       throw new ApiError(401, "Unauthorized");
     }
@@ -236,20 +224,48 @@ export async function verifyConnection(
   }
 }
 
-export function setConnectionProfile(profile: ConnectionProfile) {
-  localStorage.setItem(CONNECTION_PROFILE_STORAGE_KEY, serializeConnectionProfile(profile));
+export function setConnectionProfile(profile: ConnectionProfile, token: string | null = null) {
+  resolveConnectionProfile(profile);
+  clearConnectionProfile();
+  if (profile.mode !== "direct") {
+    transportSession = { profile: finalizeConnectionProfile(profile), token };
+    return;
+  }
   localStorage.setItem(API_URL_STORAGE_KEY, profile.baseUrl);
+  if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  else localStorage.setItem(URL_ONLY_STORAGE_KEY, "1");
 }
 
 export function getConnectionProfile(): ConnectionProfile | null {
-  const storedProfile = parseStoredConnectionProfile(
-    localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY),
-  );
-
-  return storedProfile ?? getLegacyConnectionProfile();
+  if (transportSession) return transportSession.profile;
+  const legacy = localStorage.getItem(CONNECTION_PROFILE_STORAGE_KEY);
+  const baseUrl = localStorage.getItem(API_URL_STORAGE_KEY);
+  if (legacy !== null) {
+    // Older versions wrote both the full profile and a URL. A URL on its
+    // own would silently downgrade a protected connection to Direct.
+    try {
+      const saved = JSON.parse(legacy);
+      if (saved?.mode !== "direct" || saved.baseUrl !== baseUrl) {
+        clearConnectionProfile();
+        return null;
+      }
+      localStorage.removeItem(CONNECTION_PROFILE_STORAGE_KEY);
+    } catch {
+      clearConnectionProfile();
+      return null;
+    }
+  }
+  if (!baseUrl || !isValidHttpUrl(baseUrl)) {
+    clearConnectionProfile();
+    return null;
+  }
+  return normalizeConnectionProfileDraft({ baseUrl, allowInsecure: baseUrl.startsWith("http:") });
 }
 
 export function clearConnectionProfile() {
+  transportSession = null;
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  localStorage.removeItem(URL_ONLY_STORAGE_KEY);
   localStorage.removeItem(CONNECTION_PROFILE_STORAGE_KEY);
   localStorage.removeItem(API_URL_STORAGE_KEY);
 }
@@ -272,11 +288,8 @@ export function getApiBaseUrl(): string {
 }
 
 export function getAuthToken(): string {
+  if (transportSession) return transportSession.token ?? "";
   return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
-}
-
-export function clearAuthToken() {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
 export function buildApiUrl(
@@ -285,13 +298,7 @@ export function buildApiUrl(
   options: BuildUrlOptions = {},
 ) {
   const resolvedProfile = resolveConnectionProfile(options.profile);
-  const baseUrl = resolvedProfile?.baseUrl;
-
-  if (!baseUrl) {
-    return endpoint;
-  }
-
-  const url = new URL(endpoint, `${baseUrl}/`);
+  const url = new URL(endpoint, `${resolvedProfile.baseUrl}/`);
 
   if (query) {
     for (const [key, value] of Object.entries(query)) {
@@ -315,8 +322,7 @@ export function buildWsUrl(
   options: { includeToken?: boolean; profile?: ConnectionProfile | null } = {},
 ) {
   const resolvedProfile = resolveConnectionProfile(options.profile);
-  const baseUrl = resolvedProfile?.baseUrl || window.location.origin;
-  const url = new URL(endpoint, `${baseUrl}/`);
+  const url = new URL(endpoint, `${resolvedProfile.baseUrl}/`);
 
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 

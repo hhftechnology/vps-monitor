@@ -7,15 +7,16 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/hhftechnology/vps-monitor/internal/auth"
-	"github.com/hhftechnology/vps-monitor/internal/models"
 	"github.com/docker/docker/api/types"
 	"github.com/gorilla/websocket"
+	"github.com/hhftechnology/vps-monitor/internal/auth"
+	"github.com/hhftechnology/vps-monitor/internal/models"
 )
 
 var upgrader = websocket.Upgrader{
@@ -87,9 +88,7 @@ func (ar *APIRouter) HandleTerminal(w http.ResponseWriter, r *http.Request) {
 	go streamContainerOutput(resp.Reader, ws, outputDone)
 	go func() {
 		defer close(inputDone)
-		// resp.Conn doubles as the closer: closing it on client disconnect
-		// tears down the container stream and unblocks resp.Reader.
-		ar.forwardClientInput(ctx, host, execID, resp.Conn, resp.Conn, ws)
+		ar.forwardClientInput(ctx, host, execID, resp.Conn, ws)
 	}()
 
 	// Return when either direction finishes; the deferred ws.Close and
@@ -149,11 +148,12 @@ func (ar *APIRouter) forwardClientInput(
 	ctx context.Context,
 	host,
 	execID string,
-	writer io.Writer,
-	closer io.Closer,
+	containerConn net.Conn,
 	ws *websocket.Conn,
 ) {
-	defer closer.Close()
+	// Terminal bytes go only to the hijacked Docker connection. Closing it
+	// on client disconnect also unblocks the container output reader.
+	defer containerConn.Close()
 
 	for {
 		messageType, data, err := ws.ReadMessage()
@@ -174,7 +174,7 @@ func (ar *APIRouter) forwardClientInput(
 			}
 		}
 
-		if _, err := writer.Write(data); err != nil {
+		if _, err := containerConn.Write(data); err != nil {
 			log.Printf("failed to write to container: %v", err)
 			return
 		}

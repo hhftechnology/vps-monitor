@@ -156,7 +156,7 @@ See the [Multi-Host Setup Guide](./multi-host.md) for detailed configuration.
 ### Authentication and Security
 
 - Optional JWT-based authentication
-- SHA256 password+salt credential hashing
+- bcrypt password hashing for local accounts
 - Read-only mode support
 - Per-request authorization
 
@@ -268,17 +268,22 @@ services:
     environment:
       - JWT_SECRET=your-secret-key-minimum-32-characters
       - ADMIN_USERNAME=admin
-      - ADMIN_PASSWORD_SALT=mysalt
-      # Hash of "admin123mysalt"
-      - ADMIN_PASSWORD=200ceb26807d6bf99fd6f4f0d1ca54d410af42fd47c58747466549a8f2762e15
+      - ADMIN_PASSWORD
 ```
 
-Generate password hash:
+Set `ADMIN_PASSWORD` to the bcrypt hash of the administrator password. Generate it at an interactive prompt with Apache's `htpasswd` and copy the entire output after the colon.
 
 ```bash
-# Format: echo -n "password+salt" | shasum -a 256
-echo -n "admin123mysalt" | shasum -a 256 | awk '{print $1}'
+htpasswd -nBC 10 admin
 ```
+
+In a Compose `.env` file, enclose the hash in single quotes so the dollar signs remain literal. Remove `ADMIN_PASSWORD_SALT` before starting the server.
+
+### Upgrading authentication and connections
+
+- **Older SHA-256 passwords require a reset.** Before upgrading a file-backed installation, reset each affected local password through the previous version if it supports bcrypt. Otherwise, stop the service, back up its configuration, and replace the affected `auth.users[].passwordHash` values with newly generated bcrypt hashes. Remove their `passwordSalt` fields. Update the mirrored `auth.adminPasswordHash` and remove `auth.adminPasswordSalt` for the original administrator as well. For an older single-admin file, update those admin fields before first start. The server refuses unsupported hashes instead of disabling sign-in.
+- Save a Coolify or Dokploy host before testing it. A test uses the saved server address and credentials. Use the final API URL because the client does not follow redirects.
+- Proxy and Pangolin credentials stay in memory on mobile. Reconnect after restarting the app. Direct connections still support saved sessions and background polling.
 
 ## Installation
 
@@ -334,8 +339,7 @@ docker run -d -p 127.0.0.1:6789:6789 -v vps-monitor-v3-data:/data -v /var/run/do
 |----------|-------------|---------|
 | `JWT_SECRET` | Secret key for JWT tokens (min 32 chars) | None (auth disabled) |
 | `ADMIN_USERNAME` | Admin username | None |
-| `ADMIN_PASSWORD` | Bcrypt password hash, or SHA256 with a salt | None |
-| `ADMIN_PASSWORD_SALT` | Salt for SHA256 password hashing | None |
+| `ADMIN_PASSWORD` | bcrypt password hash | None |
 
 Authentication is disabled when these variables are not set.
 
@@ -692,13 +696,12 @@ sudo usermod -aG docker $USER
 
 ### Authentication not working
 
-1. Verify all four environment variables are set:
+1. For environment-based sign-in, verify these three variables are set:
    - `JWT_SECRET`
    - `ADMIN_USERNAME`
    - `ADMIN_PASSWORD`
-   - `ADMIN_PASSWORD_SALT`
 
-2. Ensure `ADMIN_PASSWORD` is the SHA256 hash of `password + salt`, not plaintext
+2. Check that `ADMIN_PASSWORD` contains the full bcrypt hash and that `ADMIN_PASSWORD_SALT` is unset.
 
 3. Check JWT_SECRET is at least 32 characters
 

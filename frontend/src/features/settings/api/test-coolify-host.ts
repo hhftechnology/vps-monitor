@@ -8,12 +8,11 @@ const ENDPOINT = `${API_BASE_URL}/api/v1/settings/test/coolify-host`;
 export async function testCoolifyHost(
 	hostName: string,
 	apiURL: string,
-	apiToken: string,
 ): Promise<TestConnectionResult> {
 	const response = await authenticatedFetch(ENDPOINT, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ hostName, apiURL, apiToken }),
+		body: JSON.stringify({ hostName, apiURL }),
 	});
 
 	if (!response.ok) {

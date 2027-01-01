@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/hhftechnology/vps-monitor/internal/audit"
 	"github.com/hhftechnology/vps-monitor/internal/auth"
 	"github.com/hhftechnology/vps-monitor/internal/models"
-	"github.com/go-chi/chi/v5"
 )
 
 const (
@@ -109,6 +109,7 @@ func (ar *APIRouter) audited(next http.Handler) http.Handler {
 		var target string
 		ctx := context.WithValue(r.Context(), auditTargetKey{}, &target)
 		r = r.WithContext(ctx)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		aw := &auditWriter{ResponseWriter: w}
 		aw.onHijack = func() { ar.recordAudit(r, start, http.StatusSwitchingProtocols, target) }
 		defer func() {
@@ -197,7 +198,12 @@ func (w *auditWriter) WriteHeader(code int) {
 
 func (w *auditWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
-		w.status = http.StatusOK
+		// Untyped mutation responses are text. Preserve explicit JSON,
+		// download and streaming content types supplied by handlers.
+		if w.Header().Get("Content-Type") == "" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		w.WriteHeader(http.StatusOK)
 	}
 	return w.ResponseWriter.Write(b)
 }

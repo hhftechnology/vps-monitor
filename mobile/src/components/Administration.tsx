@@ -85,6 +85,12 @@ function HostsEditor({ settings, send, readOnly, busy }: Save & { settings: Sett
     </Select>
     {group.hosts.map(h => <Card key={h.name ?? h.hostName} className="space-y-2">
       <h3>{h.name ?? h.hostName}</h3><p className="break-all">{h.host ?? h.apiURL}</p>
+      {kind !== "docker" && !readOnly && (
+        <Button appearance="secondary" disabled={busy || current === h} onClick={() => send({
+          path: `/test/${kind}-host`, method: "POST",
+          body: { hostName: h.hostName, apiURL: h.apiURL, serverId: h.serverId },
+        })}>Test saved connection</Button>
+      )}
       {h.source === "env" ? <p>Configured by the server</p> : !readOnly && <>
         <Button appearance="secondary" disabled={busy} onClick={() => {
           setCurrent(h); setName(h.name ?? h.hostName ?? ""); setUrl(h.host ?? h.apiURL ?? "");
@@ -97,10 +103,11 @@ function HostsEditor({ settings, send, readOnly, busy }: Save & { settings: Sett
       <label>Host name<Input value={name} onChange={e => setName(e.target.value)} /></label>
       <label>Address<Input value={url} onChange={e => setUrl(e.target.value)} /></label>
       {kind !== "docker" && <label>API token<Input type="password" value={token} onChange={e => setToken(e.target.value)} /></label>}
+      {kind !== "docker" && <p className="text-sm text-content-subtle">Save the host before testing its connection.</p>}
       {kind === "dokploy" && <label>Server ID<Input value={serverId} onChange={e => setServerId(e.target.value)} /></label>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || !name || !url} onClick={() => save([...group.hosts.filter(h => h !== current), entry])}>Save host</Button>
-        <Button appearance="secondary" disabled={busy || !url} onClick={() => send({ path: `/test/${kind}-host`, method: "POST", body: entry })}>Test</Button>
+        {kind === "docker" && <Button appearance="secondary" disabled={busy || !url} onClick={() => send({ path: "/test/docker-host", method: "POST", body: entry })}>Test</Button>}
         <Button appearance="ghost" onClick={reset}>Reset</Button>
       </div>
     </>}

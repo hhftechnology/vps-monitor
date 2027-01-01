@@ -40,6 +40,13 @@ describe("connection helpers", () => {
     ]);
   });
 
+  it.each(["https://alice:example@monitor.example", "https://monitor.example/?p_token=id.value", "https://monitor.example/#token"])(
+    "rejects server addresses containing credentials, a query or a fragment",
+    (url) => {
+      expect(buildConnectionCandidates(url, true)).toEqual([]);
+    },
+  );
+
   it("requires mode-specific fields before a draft is complete", () => {
     expect(
       isConnectionDraftComplete(

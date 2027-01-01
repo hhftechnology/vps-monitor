@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/hhftechnology/vps-monitor/internal/config"
@@ -47,20 +48,24 @@ func TestValidateCredentialsBcrypt(t *testing.T) {
 	}
 }
 
-func TestValidateCredentialsSHA256(t *testing.T) {
-	salt := "test-salt"
-	s := newFileService(t, config.User{Username: "admin", PasswordHash: HashPasswordSHA256("correct-password", salt), PasswordSalt: salt, Role: RoleAdmin})
-
-	if _, err := s.ValidateCredentials("admin", "correct-password"); err != nil {
-		t.Errorf("expected valid SHA256 credentials to pass, got: %v", err)
+func TestRejectLegacyLocalPasswords(t *testing.T) {
+	clearAuthEnv(t)
+	legacy := strings.Repeat("a", 64)
+	file := &config.FileAuthConfig{Enabled: true, JWTSecret: "test-secret", Users: []config.User{
+		{Username: "admin", PasswordHash: legacy, PasswordSalt: "legacy", Role: RoleAdmin},
+	}}
+	if svc, err := NewService(file, nil); svc != nil || !errors.Is(err, ErrInvalidPasswordHash) {
+		t.Fatalf("expected a reset error for a legacy file account, got %v", err)
 	}
-
-	if _, err := s.ValidateCredentials("admin", "wrong-password"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("expected ErrInvalidCredentials for wrong password, got: %v", err)
+	t.Setenv("ADMIN_PASSWORD_SALT", "legacy")
+	if svc, err := NewService(nil, nil); svc != nil || !errors.Is(err, ErrInvalidPasswordHash) {
+		t.Fatalf("a legacy salt must not silently disable auth: %v", err)
 	}
-
-	if _, err := s.ValidateCredentials("intruder", "correct-password"); !errors.Is(err, ErrInvalidCredentials) {
-		t.Errorf("expected ErrInvalidCredentials for wrong username, got: %v", err)
+	t.Setenv("JWT_SECRET", "test-secret")
+	t.Setenv("ADMIN_USERNAME", "admin")
+	t.Setenv("ADMIN_PASSWORD", legacy)
+	if svc, err := NewService(nil, nil); svc != nil || !errors.Is(err, ErrInvalidPasswordHash) {
+		t.Fatalf("expected a reset error for a legacy env account, got %v", err)
 	}
 }
 

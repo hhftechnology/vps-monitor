@@ -255,6 +255,20 @@ func hashFile(path string) (File, error) {
 	return File{Name: logsName, Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
+// restoreName maps a manifest entry to a path in the fixed restore layout.
+// Tar headers only select an expected entry and never supply filesystem paths.
+func restoreName(name string) string {
+	for _, fixed := range [...]string{configName, historyName, auditName, logsName, scannerName} {
+		if name == fixed {
+			return fixed
+		}
+	}
+	if sbomEntry.MatchString(name) {
+		return "sbom/" + filepath.Base(name)
+	}
+	return ""
+}
+
 // stage reads the archive in r into dir, checking every file against the
 // manifest as it is written, then checks that each file is one this version
 // can load. It touches nothing outside dir; on error the caller removes dir.
@@ -281,7 +295,7 @@ func stage(r io.Reader, passphrase, dir string) (Manifest, bool, error) {
 		}
 		return Manifest{}, encrypted, invalid(ErrNotBackup)
 	}
-	if hdr.Name != manifestName || hdr.Size > maxManifestSize {
+	if hdr.Name != manifestName || hdr.Typeflag != tar.TypeReg || hdr.Size > maxManifestSize {
 		return Manifest{}, encrypted, invalid(ErrNotBackup)
 	}
 	var m Manifest
@@ -294,20 +308,32 @@ func stage(r io.Reader, passphrase, dir string) (Manifest, bool, error) {
 
 	expected := make(map[string]File, len(m.Files))
 	for _, f := range m.Files {
-		switch f.Name {
-		case configName, historyName, auditName, logsName, scannerName:
-		default:
-			if !sbomEntry.MatchString(f.Name) {
-				return m, encrypted, invalid(fmt.Errorf("backup lists an unknown file %q", f.Name))
-			}
+		name := restoreName(f.Name)
+		if name == "" {
+			return m, encrypted, invalid(fmt.Errorf("backup lists an unknown file %q", f.Name))
 		}
-		if _, dup := expected[f.Name]; dup {
-			return m, encrypted, invalid(fmt.Errorf("backup lists %q twice", f.Name))
+		if _, dup := expected[name]; dup {
+			return m, encrypted, invalid(fmt.Errorf("backup lists %q twice", name))
 		}
-		expected[f.Name] = f
+		f.Name = name
+		expected[name] = f
 	}
 	if _, ok := expected[configName]; !ok {
 		return m, encrypted, invalid(errors.New("backup has no config file"))
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return m, encrypted, err
+	}
+	defer root.Close()
+	_, hasScanner := expected[scannerName]
+	if hasScanner {
+		// The staging directory is fresh. Never reuse a pre-existing SBOM
+		// directory or symlink, even for a scanner snapshot with no artifacts.
+		if err := root.Mkdir("sbom", 0o700); err != nil {
+			return m, encrypted, err
+		}
 	}
 
 	for {
@@ -322,15 +348,14 @@ func stage(r io.Reader, passphrase, dir string) (Manifest, bool, error) {
 		if !ok || hdr.Typeflag != tar.TypeReg || hdr.Size != f.Size {
 			return m, encrypted, corrupt(fmt.Errorf("unexpected entry %q", hdr.Name))
 		}
-		if hdr.Name != logsName && hdr.Name != scannerName && !sbomEntry.MatchString(hdr.Name) && hdr.Size > maxSmallFile {
-			return m, encrypted, corrupt(fmt.Errorf("%s is too large", hdr.Name))
-		}
-		if sbomEntry.MatchString(hdr.Name) {
-			if err := os.MkdirAll(filepath.Join(dir, "sbom"), 0700); err != nil {
-				return m, encrypted, err
+		if sbomEntry.MatchString(f.Name) {
+			if !hasScanner {
+				return m, encrypted, invalid(errors.New("SBOM files require scanner database"))
 			}
+		} else if f.Name != logsName && f.Name != scannerName && f.Size > maxSmallFile {
+			return m, encrypted, corrupt(fmt.Errorf("%s is too large", f.Name))
 		}
-		if err := extract(tr, filepath.Join(dir, hdr.Name), f.SHA256); err != nil {
+		if err := extract(tr, root, f.Name, f.SHA256); err != nil {
 			return m, encrypted, err
 		}
 		delete(expected, hdr.Name)
@@ -344,8 +369,10 @@ func stage(r io.Reader, passphrase, dir string) (Manifest, bool, error) {
 		return m, encrypted, corrupt(err)
 	}
 
-	if err := checkScanner(dir, m); err != nil {
-		return m, encrypted, invalid(err)
+	if hasScanner {
+		if err := checkScanner(dir, m); err != nil {
+			return m, encrypted, invalid(err)
+		}
 	}
 	if err := checkStaged(dir, m); err != nil {
 		return m, encrypted, invalid(err)
@@ -353,8 +380,8 @@ func stage(r io.Reader, passphrase, dir string) (Manifest, bool, error) {
 	return m, encrypted, nil
 }
 
-func extract(r io.Reader, path, wantSHA string) error {
-	out, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+func extract(r io.Reader, root *os.Root, name, wantSHA string) error {
+	out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -371,7 +398,7 @@ func extract(r io.Reader, path, wantSHA string) error {
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != wantSHA {
-		return corrupt(fmt.Errorf("%s does not match its checksum", filepath.Base(path)))
+		return corrupt(fmt.Errorf("%s does not match its checksum", filepath.Base(name)))
 	}
 	return nil
 }

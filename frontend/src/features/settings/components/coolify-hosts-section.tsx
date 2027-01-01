@@ -41,7 +41,7 @@ const EMPTY_HOST: EditingHost = { hostName: "", apiURL: "", apiToken: "" };
 
 // Must match the server's secretMask constant. GET /settings returns tokens
 // masked with this value, and the server only resolves it back to the stored
-// token when the host name matches an existing entry.
+// token when the host name and API URL match an existing entry.
 const SECRET_MASK = "••••••••";
 
 export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
@@ -123,10 +123,13 @@ export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
 		}
 		if (
 			editingHost.apiToken === SECRET_MASK &&
-			!originalFileHosts.some((h) => h.hostName === trimmedName)
+			!originalFileHosts.some((h) =>
+				h.hostName === trimmedName &&
+				h.apiURL.replace(/\/+$/, "") === editingHost.apiURL.trim().replace(/\/+$/, ""),
+			)
 		) {
 			toast.error(
-				`Enter the API token for "${trimmedName}" — a masked token can only be kept for an existing host name`,
+				`Enter the API token for "${trimmedName}" after changing the host name or API URL.`,
 			);
 			return;
 		}
@@ -173,11 +176,11 @@ export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
 
 	function handleTest(
 		key: string,
-		h: { hostName: string; apiURL: string; apiToken: string },
+		h: { hostName: string; apiURL: string },
 	) {
 		setTestingKey(key);
 		testMutation.mutate(
-			{ hostName: h.hostName, apiURL: h.apiURL, apiToken: h.apiToken },
+			{ hostName: h.hostName, apiURL: h.apiURL },
 			{
 				onSuccess: (result) => {
 					setTestResults((prev) => ({
@@ -273,7 +276,7 @@ export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
 				<Td className="font-mono text-muted-foreground">
 					<TruncatedValue value={h.apiURL} className="max-w-48" />
 				</Td>
-				<Td className="text-muted-foreground">{h.apiToken}</Td>
+				<Td className="text-muted-foreground">{SECRET_MASK}</Td>
 				<Td>
 					{testResults[testKey] && (
 						<Outcome ok={testResults[testKey].success}>
@@ -286,7 +289,7 @@ export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
 						<Button
 							variant="ghost"
 							size="sm"
-							disabled={testingKey === testKey}
+							disabled={hasChanges || updateMutation.isPending || testingKey !== null}
 							onClick={() => handleTest(testKey, h)}
 						>
 							{testingKey === testKey ? <Spinner className="size-3" /> : "Test"}
@@ -334,6 +337,9 @@ export function CoolifyHostsSection({ config }: CoolifyHostsSectionProps) {
 			description="Environment variable edits are written back to Coolify so they survive a redeploy."
 		>
 			<div className="space-y-4">
+				{(isAdding || editingIndex !== null || hasChanges) && (
+					<Note>Save your changes before testing the Coolify connection.</Note>
+				)}
 				{allHosts.length > 0 && (
 					<SettingsTable>
 						<THead>

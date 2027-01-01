@@ -205,7 +205,6 @@ export function DokployHostsSection({
 			{
 				hostName: h.hostName,
 				apiURL: h.apiURL,
-				apiToken: h.apiToken,
 				serverId: h.serverId,
 			},
 			{
@@ -321,7 +320,7 @@ export function DokployHostsSection({
 						LOCAL_SERVER
 					)}
 				</Td>
-				<Td className="text-muted-foreground">{h.apiToken}</Td>
+				<Td className="text-muted-foreground">{SECRET_MASK}</Td>
 				<Td>
 					{testResults[testKey] && (
 						<Outcome ok={testResults[testKey].success}>
@@ -334,7 +333,7 @@ export function DokployHostsSection({
 						<Button
 							variant="ghost"
 							size="sm"
-							disabled={testingKey === testKey}
+							disabled={hasChanges || updateMutation.isPending || testingKey !== null}
 							onClick={() => handleTest(testKey, h)}
 						>
 							{testingKey === testKey ? <Spinner className="size-3" /> : "Test"}
@@ -382,6 +381,9 @@ export function DokployHostsSection({
 			description="Environment variable edits are written back to Dokploy so they survive a redeploy. Each Docker host connects to the Dokploy instance and server that deploys to it."
 		>
 			<div className="space-y-4">
+				{(isAdding || editingIndex !== null || hasChanges) && (
+					<Note>Save your changes before testing the Dokploy connection.</Note>
+				)}
 				{allHosts.length > 0 && (
 					<SettingsTable>
 						<THead>

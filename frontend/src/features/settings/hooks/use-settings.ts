@@ -221,21 +221,14 @@ export function useTestDockerHost() {
 
 export function useTestCoolifyHost() {
 	return useMutation({
-		mutationFn: ({
-			hostName,
-			apiURL,
-			apiToken,
-		}: {
-			hostName: string;
-			apiURL: string;
-			apiToken: string;
-		}) => testCoolifyHost(hostName, apiURL, apiToken),
+		mutationFn: ({ hostName, apiURL }: { hostName: string; apiURL: string }) =>
+			testCoolifyHost(hostName, apiURL),
 	});
 }
 
 export function useTestDokployHost() {
 	return useMutation({
-		mutationFn: (host: DokployHostInput) => testDokployHost(host),
+		mutationFn: testDokployHost,
 	});
 }
 

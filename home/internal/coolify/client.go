@@ -43,9 +43,14 @@ type Client struct {
 
 func newClient(apiURL, apiToken string) *Client {
 	return &Client{
-		apiURL:     apiURL,
-		apiToken:   apiToken,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
+		apiURL:   apiURL,
+		apiToken: apiToken,
+		httpClient: &http.Client{
+			Timeout: 10 * time.Second,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 

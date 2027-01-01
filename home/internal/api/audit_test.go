@@ -183,3 +183,25 @@ func TestAuditRecordsWebsocketOnOpen(t *testing.T) {
 		t.Fatalf("entries = %+v", got)
 	}
 }
+
+func TestAuditResponseContentType(t *testing.T) {
+	store := audit.Open(filepath.Join(t.TempDir(), "audit.jsonl"))
+	defer store.Close()
+	ar := &APIRouter{audit: store}
+	for _, contentType := range []string{"", "application/json", "application/octet-stream"} {
+		w := httptest.NewRecorder()
+		ar.audited(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if contentType != "" {
+				w.Header().Set("Content-Type", contentType)
+			}
+			_, _ = w.Write([]byte("<p>example</p>"))
+		})).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
+		want := contentType
+		if want == "" {
+			want = "text/plain; charset=utf-8"
+		}
+		if w.Header().Get("Content-Type") != want || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Body.String() != "<p>example</p>" {
+			t.Fatalf("unexpected headers or body: %v %q", w.Header(), w.Body)
+		}
+	}
+}

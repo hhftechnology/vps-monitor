@@ -3,11 +3,11 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"strings"
+
 	"github.com/hhftechnology/vps-monitor/internal/config"
 	"github.com/hhftechnology/vps-monitor/internal/dokploy"
-	"net/http"
-	"net/url"
-	"strings"
 )
 
 // UpdateDokployHosts handles PUT /api/v1/settings/dokploy-hosts.
@@ -45,7 +45,7 @@ func (ar *APIRouter) UpdateDokployHosts(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if !isValidPlatformURL(h.APIURL) {
-			http.Error(w, fmt.Sprintf("invalid API URL: %q (must start with http:// or https://)", h.APIURL), http.StatusBadRequest)
+			http.Error(w, "Invalid Dokploy API URL", http.StatusBadRequest)
 			return
 		}
 		if seen[h.HostName] {
@@ -91,36 +91,23 @@ func (ar *APIRouter) UpdateDokployHosts(w http.ResponseWriter, r *http.Request) 
 	WriteJsonResponse(w, http.StatusOK, map[string]any{"message": "Dokploy hosts updated"})
 }
 
-func isValidPlatformURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
-}
 func (ar *APIRouter) TestDokployHost(w http.ResponseWriter, r *http.Request) {
-	var req config.DokployHostConfig
+	var req platformTestRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", 400)
+		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if !isValidPlatformURL(req.APIURL) || req.APIToken == "" {
-		http.Error(w, "A valid API URL and API token are required", 400)
+	for _, saved := range ar.registry.Config().DokployHosts {
+		if !req.matches(saved.HostName, saved.APIURL) || saved.APIToken == "" || req.ServerID != saved.ServerID {
+			continue
+		}
+		err := dokploy.NewClient(saved).TestConnection(r.Context())
+		message := "Connected. Resource discovery is available. Save and deploy permissions are checked when used."
+		if err != nil {
+			message = "Could not connect to Dokploy. Check the saved API URL, token and server ID."
+		}
+		WriteJsonResponse(w, http.StatusOK, map[string]any{"success": err == nil, "message": message})
 		return
 	}
-	if req.APIToken == secretMask {
-		for _, h := range ar.registry.Config().DokployHosts {
-			if h.HostName == req.HostName && h.APIURL == req.APIURL {
-				req.APIToken = h.APIToken
-				break
-			}
-		}
-		if req.APIToken == secretMask {
-			http.Error(w, "Provide the API token for this instance", 400)
-			return
-		}
-	}
-	err := dokploy.NewClient(req).TestConnection(r.Context())
-	message := "Connected. Resource discovery is available; save and deploy permissions are checked when used."
-	if err != nil {
-		message = dokployMessage(err)
-	}
-	WriteJsonResponse(w, 200, map[string]any{"success": err == nil, "message": message})
+	http.Error(w, "Save the Dokploy host before testing its connection.", http.StatusBadRequest)
 }

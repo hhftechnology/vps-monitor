@@ -38,13 +38,16 @@ func clearEnvForAuthTest(t *testing.T) {
 func newTestAuthService(t *testing.T) *auth.Service {
 	t.Helper()
 	clearEnvForAuthTest(t)
+	hash, err := auth.HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
 	svc, err := auth.NewService(&config.FileAuthConfig{
 		Enabled:   true,
 		JWTSecret: "test-secret",
 		Users: []config.User{{
 			Username:     "admin",
-			PasswordHash: auth.HashPasswordSHA256("password", "salt"),
-			PasswordSalt: "salt",
+			PasswordHash: hash,
 			Role:         auth.RoleAdmin,
 		}},
 	}, nil)

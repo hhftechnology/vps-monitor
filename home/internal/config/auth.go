@@ -10,8 +10,8 @@ import (
 type User struct {
 	Username     string `json:"username"`
 	PasswordHash string `json:"passwordHash"`
-	// PasswordSalt is set only for SHA256 hashes written by older versions;
-	// with it, PasswordHash is hex SHA256(password + salt) instead of bcrypt.
+	// PasswordSalt preserves legacy metadata during configuration migration.
+	// Sign-in requires bcrypt regardless of this field.
 	PasswordSalt string `json:"passwordSalt,omitempty"`
 	// Role is "admin" or "read", with the same meaning as API token scopes.
 	Role      string `json:"role"`
@@ -36,7 +36,7 @@ type OIDCConfig struct {
 }
 
 // migrateLegacyAdmin makes the single admin of older versions the first user,
-// so existing settings-configured logins keep working with zero user action.
+// preserving the existing bcrypt credential and account identity.
 // Once there are users, the legacy fields only mirror one of them (see
 // mirrorLegacyAdmin) and are not read again.
 func migrateLegacyAdmin(a *FileAuthConfig) bool {

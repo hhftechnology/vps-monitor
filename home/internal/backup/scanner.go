@@ -43,20 +43,10 @@ func snapshotScanner(ctx context.Context, db *scanner.ScanDB, dir string, secret
 
 func checkScanner(dir string, m Manifest) error {
 	files := map[string]int64{}
-	hasDB := false
 	for _, f := range m.Files {
-		if f.Name == scannerName {
-			hasDB = true
-		}
 		if sbomEntry.MatchString(f.Name) {
 			files[filepath.Base(f.Name)] = f.Size
 		}
-	}
-	if !hasDB {
-		if len(files) > 0 {
-			return errors.New("SBOM files require scanner database")
-		}
-		return nil
 	}
 	expected, err := scanner.SnapshotArtifacts(filepath.Join(dir, scannerName))
 	if err != nil {
@@ -70,7 +60,7 @@ func checkScanner(dir string, m Manifest) error {
 			return fmt.Errorf("missing or invalid SBOM %s", name)
 		}
 	}
-	return os.MkdirAll(filepath.Join(dir, "sbom"), 0700)
+	return nil
 }
 
 func prepareScanner(p paths, prev string) error {

@@ -301,7 +301,7 @@ func TestCoolifyMaskedTokenRemainsBoundToSavedAddress(t *testing.T) {
 	if err := manager.UpdateCoolifyHosts([]config.CoolifyHostConfig{{HostName: "local", APIURL: saved, APIToken: "fixture"}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	router := &APIRouter{manager: manager}
+	router := &APIRouter{manager: manager, registry: services.NewRegistry(nil, nil, nil, manager.Config())}
 	for _, host := range []string{"https://192.0.2.11", saved + "/other"} {
 		entry := fmt.Sprintf(`{"hostName":"local","apiURL":%q,"apiToken":%q}`, host, secretMask)
 		for _, tc := range []struct {
@@ -321,5 +321,76 @@ func TestCoolifyMaskedTokenRemainsBoundToSavedAddress(t *testing.T) {
 	}
 	if got := manager.Config().CoolifyHosts[0].APIURL; got != saved {
 		t.Fatal("invalid update changed stored address")
+	}
+}
+
+func TestPlatformTestOnlyContactsMatchingSavedConnection(t *testing.T) {
+	for _, platform := range []string{"coolify", "dokploy"} {
+		t.Run(platform, func(t *testing.T) {
+			var hits, redirected atomic.Int32
+			other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				redirected.Add(1)
+			}))
+			defer other.Close()
+			var redirect atomic.Bool
+			saved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				if platform == "coolify" {
+					if r.URL.Path != "/api/v1/version" || r.Header.Get("Authorization") != "Bearer fixture" {
+						t.Error("unexpected Coolify request")
+					}
+				} else if r.URL.Path != "/api/project.all" || r.Header.Get("x-api-key") != "fixture" {
+					t.Error("unexpected Dokploy request")
+				}
+				if redirect.Load() {
+					http.Redirect(w, r, other.URL, http.StatusFound)
+					return
+				}
+				_, _ = w.Write([]byte("[]"))
+			}))
+			defer saved.Close()
+			cfg := &config.Config{
+				CoolifyHosts: []config.CoolifyHostConfig{{HostName: "node", APIURL: saved.URL, APIToken: "fixture"}},
+				DokployHosts: []config.DokployHostConfig{{HostName: "node", APIURL: saved.URL, APIToken: "fixture", ServerID: "one"}},
+			}
+			router := &APIRouter{registry: services.NewRegistry(nil, nil, nil, cfg)}
+			testHost := router.TestCoolifyHost
+			if platform == "dokploy" {
+				testHost = router.TestDokployHost
+			}
+			check := func(name, address, token, serverID string, status int, success bool) {
+				t.Helper()
+				body, err := json.Marshal(platformTestRequest{HostName: name, APIURL: address, APIToken: token, ServerID: serverID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := httptest.NewRecorder()
+				testHost(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(body))))
+				if w.Code != status || strings.Contains(w.Body.String(), "fixture") {
+					t.Fatalf("unexpected test result, status %d", w.Code)
+				}
+				if status == http.StatusOK {
+					var result struct{ Success bool }
+					if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.Success != success {
+						t.Fatalf("wrong connection result: %v, %v", result.Success, err)
+					}
+				}
+			}
+			check("node", other.URL, "", "one", 400, false)
+			check("unknown", saved.URL, "", "one", 400, false)
+			check("node", saved.URL, "replacement", "one", 400, false)
+			if platform == "dokploy" {
+				check("node", saved.URL, "", "two", 400, false)
+			}
+			if hits.Load() != 0 || redirected.Load() != 0 {
+				t.Fatal("contacted a host before validating the saved row")
+			}
+			check("node", saved.URL+"/", "", "one", 200, true)
+			redirect.Store(true)
+			check("node", saved.URL, secretMask, "one", 200, false)
+			if hits.Load() != 2 || redirected.Load() != 0 {
+				t.Fatal("unexpected outbound request count")
+			}
+		})
 	}
 }

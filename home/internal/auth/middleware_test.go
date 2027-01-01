@@ -12,9 +12,13 @@ import (
 
 func testService(t *testing.T) *Service {
 	t.Helper()
+	hash, err := HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
 	return newFileService(t,
-		config.User{Username: "admin", PasswordHash: HashPasswordSHA256("password", "salt"), PasswordSalt: "salt", Role: RoleAdmin},
-		config.User{Username: "viewer", PasswordHash: HashPasswordSHA256("password", "salt"), PasswordSalt: "salt", Role: RoleRead},
+		config.User{Username: "admin", PasswordHash: hash, Role: RoleAdmin},
+		config.User{Username: "viewer", PasswordHash: hash, Role: RoleRead},
 	)
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -58,10 +59,17 @@ func TestUpdateAuthWritesBcryptHash(t *testing.T) {
 	}
 }
 
-func TestExistingSHA256ConfigStillValidates(t *testing.T) {
-	svc := newTestAuthService(t) // configured with a SHA256 hash + salt
-	if _, err := svc.ValidateCredentials("admin", "password"); err != nil {
-		t.Errorf("existing SHA256 config should keep validating: %v", err)
+func TestLegacyDigestRequiresReset(t *testing.T) {
+	clearEnvForAuthTest(t)
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("CONFIG_PATH", cfgPath)
+	legacy := `{"auth":{"enabled":true,"jwtSecret":"s","adminUsername":"admin","adminPasswordHash":"` + strings.Repeat("a", 64) + `","adminPasswordSalt":"salt"}}`
+	if err := os.WriteFile(cfgPath, []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := auth.NewService(config.NewManager().FileConfigSnapshot().Auth, nil)
+	if svc != nil || !errors.Is(err, auth.ErrInvalidPasswordHash) {
+		t.Fatalf("legacy file must require a reset, got %v", err)
 	}
 }
 
@@ -185,8 +193,11 @@ func TestLegacyAdminMigratesToFirstUser(t *testing.T) {
 	clearEnvForAuthTest(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	t.Setenv("CONFIG_PATH", cfgPath)
-	legacy := `{"auth":{"enabled":true,"jwtSecret":"s","adminUsername":"admin","adminPasswordHash":"` +
-		auth.HashPasswordSHA256("password", "salt") + `","adminPasswordSalt":"salt"}}`
+	hash, err := auth.HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"auth":{"enabled":true,"jwtSecret":"s","adminUsername":"admin","adminPasswordHash":"` + hash + `"}}`
 	if err := os.WriteFile(cfgPath, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +208,7 @@ func TestLegacyAdminMigratesToFirstUser(t *testing.T) {
 		t.Fatalf("expected the admin copied into users, got %+v", fa)
 	}
 	saved := readFileAuth(t, cfgPath)
-	if len(saved.Users) != 1 || saved.AdminUsername != "admin" || saved.AdminPasswordSalt != "salt" {
+	if len(saved.Users) != 1 || saved.AdminUsername != "admin" || saved.AdminPasswordSalt != "" || saved.AdminPasswordHash != hash {
 		t.Errorf("the saved config should hold the user and still the legacy admin older versions read, got %+v", saved)
 	}
 	// The kept legacy fields are not migrated a second time.
